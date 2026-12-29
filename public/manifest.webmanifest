@@ -1,0 +1,59 @@
+{
+  "name": "PULSE 3D — Global Trends Map",
+  "short_name": "PULSE 3D",
+  "description": "Real-time global news, search trends, and social pulse visualized directly on a monotone 3D globe.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#09090b",
+  "theme_color": "#09090b",
+  "lang": "en",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/screenshots/01-global-monotone-3d-en.png",
+      "sizes": "1920x1080",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "Global Monotone 3D Trends Overview (English)"
+    },
+    {
+      "src": "/screenshots/02-on-map-trend-popover-en.png",
+      "sizes": "1920x1080",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "Direct On-Map Live News & Social Pulse Card"
+    },
+    {
+      "src": "/screenshots/03-bilingual-korean-switch.png",
+      "sizes": "1920x1080",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "Instant Korean / English Bilingual Mode"
+    },
+    {
+      "src": "/screenshots/04-mobile-portrait-trends.png",
+      "sizes": "1080x1920",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Mobile On-Map Trends Experience"
+    }
+  ]
+}

@@ -1,13 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Search, Loader2, MapPin, X } from 'lucide-react';
-import type { AutocompletePrediction } from '../types';
+import { UI_COPY } from '../i18n';
+import type { AutocompletePrediction, Lang } from '../types';
 
 interface CitySearchBarProps {
+  lang: Lang;
   onSelectPlaceId: (placeId: string, label: string, sessionToken: string) => void;
   onError: (msg: string) => void;
 }
 
-export const CitySearchBar: React.FC<CitySearchBarProps> = ({ onSelectPlaceId, onError }) => {
+export const CitySearchBar: React.FC<CitySearchBarProps> = ({ lang, onSelectPlaceId, onError }) => {
+  const copy = UI_COPY[lang];
   const [query, setQuery] = useState('');
   const [predictions, setPredictions] = useState<AutocompletePrediction[]>([]);
   const [loading, setLoading] = useState(false);
@@ -28,7 +31,6 @@ export const CitySearchBar: React.FC<CitySearchBarProps> = ({ onSelectPlaceId, o
     return () => document.removeEventListener('mousedown', onDocClick);
   }, []);
 
-  // Debounced (>= 250ms) autocomplete reusing sessionToken and halting on 400/403/429
   useEffect(() => {
     const trimmed = query.trim();
     if (trimmed.length < 2) {
@@ -36,7 +38,8 @@ export const CitySearchBar: React.FC<CitySearchBarProps> = ({ onSelectPlaceId, o
       setOpen(false);
       return;
     }
-    if (trimmed === lastFetchedQueryRef.current || trimmed === latchedFailedQueryRef.current) {
+    const cacheKey = `${trimmed}:${lang}`;
+    if (cacheKey === lastFetchedQueryRef.current || cacheKey === latchedFailedQueryRef.current) {
       return;
     }
 
@@ -49,20 +52,21 @@ export const CitySearchBar: React.FC<CitySearchBarProps> = ({ onSelectPlaceId, o
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             input: trimmed,
+            lang,
             sessionToken: sessionTokenRef.current,
           }),
         });
         const data = await resp.json().catch(() => ({}));
         if (!resp.ok) {
           if (resp.status === 429 || resp.status === 403 || resp.status === 400) {
-            latchedFailedQueryRef.current = trimmed;
+            latchedFailedQueryRef.current = cacheKey;
           }
-          onError(data?.error || `도시 검색 오류 (${resp.status})`);
+          onError(data?.error || `Search error (${resp.status})`);
           setPredictions([]);
           return;
         }
 
-        lastFetchedQueryRef.current = trimmed;
+        lastFetchedQueryRef.current = cacheKey;
         const parsed: AutocompletePrediction[] = (data?.suggestions ?? [])
           .map((s: {
             placePrediction?: {
@@ -89,19 +93,19 @@ export const CitySearchBar: React.FC<CitySearchBarProps> = ({ onSelectPlaceId, o
         setPredictions(parsed);
         setOpen(parsed.length > 0);
       } catch {
-        onError('도시 자동완성 요청 중 네트워크 오류가 발생했습니다.');
+        onError(copy.networkError);
       } finally {
         setLoading(false);
       }
-    }, 320);
+    }, 300);
 
     return () => window.clearTimeout(timer);
-  }, [query, onError]);
+  }, [query, lang, onError, copy.networkError]);
 
   const handleChoose = (pred: AutocompletePrediction) => {
     const token = sessionTokenRef.current || crypto.randomUUID();
-    sessionTokenRef.current = null; // Reset session token after place selection
-    lastFetchedQueryRef.current = pred.mainText;
+    sessionTokenRef.current = null;
+    lastFetchedQueryRef.current = `${pred.mainText}:${lang}`;
     setQuery(pred.mainText);
     setOpen(false);
     onSelectPlaceId(pred.placeId, pred.fullText, token);
@@ -110,7 +114,7 @@ export const CitySearchBar: React.FC<CitySearchBarProps> = ({ onSelectPlaceId, o
   return (
     <div ref={wrapperRef} className="city-search-wrapper">
       <div className="city-search-input-box">
-        <Search size={15} className="search-icon" />
+        <Search size={14} className="search-icon" />
         <input
           type="text"
           value={query}
@@ -119,10 +123,10 @@ export const CitySearchBar: React.FC<CitySearchBarProps> = ({ onSelectPlaceId, o
             setQuery(e.target.value);
           }}
           onFocus={() => predictions.length > 0 && setOpen(true)}
-          placeholder="전 세계 국가·도시 검색 (예: 하노이, 취리히, 카이로, 시카고…)"
-          aria-label="전 세계 국가 및 도시 실시간 토픽 검색"
+          placeholder={copy.searchPlaceholder}
+          aria-label={copy.searchPlaceholder}
         />
-        {loading && <Loader2 size={15} className="spin-icon" />}
+        {loading && <Loader2 size={14} className="spin-icon" />}
         {query && !loading && (
           <button
             type="button"
@@ -133,9 +137,9 @@ export const CitySearchBar: React.FC<CitySearchBarProps> = ({ onSelectPlaceId, o
               setOpen(false);
               lastFetchedQueryRef.current = '';
             }}
-            aria-label="검색어 지우기"
+            aria-label={copy.clearSearch}
           >
-            <X size={14} />
+            <X size={13} />
           </button>
         )}
       </div>
@@ -145,12 +149,12 @@ export const CitySearchBar: React.FC<CitySearchBarProps> = ({ onSelectPlaceId, o
           {predictions.map((p) => (
             <li key={p.placeId}>
               <button type="button" onClick={() => handleChoose(p)} className="autocomplete-item">
-                <MapPin size={14} className="pin-accent" />
+                <MapPin size={13} className="pin-accent" />
                 <div className="autocomplete-texts">
                   <span className="autocomplete-main">{p.mainText}</span>
                   {p.secondaryText && <span className="autocomplete-sub">{p.secondaryText}</span>}
                 </div>
-                <span className="autocomplete-fly-badge">3D 이동 · 실시간 수집</span>
+                <span className="autocomplete-fly-badge">{copy.flyBadge}</span>
               </button>
             </li>
           ))}

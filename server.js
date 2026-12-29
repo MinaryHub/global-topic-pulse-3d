@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
@@ -9,148 +10,62 @@ try {
   if (err?.code !== 'ENOENT') throw err;
 }
 
+const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf-8'));
+const APP_VERSION = pkg.version || '1.1.0';
+
+const RELEASE_HISTORY = [
+  {
+    version: '1.1.0',
+    date: '2026-12-29',
+    tag: 'v1.1.0',
+    highlightsEn: [
+      'Monotone 3D Globe & 2D Map styling (Obsidian & Silver tones)',
+      'Removed side menus — intuitive live trend cards rendered directly on map',
+      'English set as default with instant EN / KO bilingual switching',
+      'Custom monochrome app icon suite, PWA manifest & store screenshots',
+    ],
+    highlightsKo: [
+      '모노톤(흑백·실버) 3D 지구본 및 2D 지도 테마 적용',
+      '사이드 메뉴 전면 제거 — 지도 위 직관적인 트렌드 카드 직접 표시',
+      '영어(EN) 기본 설정 및 한·영 실시간 즉시 전환 지원',
+      '전용 모노톤 앱 아이콘, 버전 관리 및 스토어 등록용 스크린샷 추가',
+    ],
+  },
+  {
+    version: '1.0.0',
+    date: '2026-12-29',
+    tag: 'v1.0.0',
+    highlightsEn: [
+      'Initial 3D global real-time News, Google Trends, Mastodon & HN pulse engine',
+      'World city & country search backed by Google Maps Platform APIs',
+    ],
+    highlightsKo: [
+      '전 세계 실시간 뉴스, 급상승 트렌드, SNS 토픽 3D 지구본 엔진 초기 출시',
+      'Google Maps 기반 전 세계 국가·도시 실시간 검색 및 날씨 연동',
+    ],
+  },
+];
+
 const app = express();
 app.use(express.json({ limit: '16kb' }));
 
 const PLACE_ID_RE = /^[A-Za-z0-9_-]{1,256}$/;
-const PLACE_CACHE_TTL_MS = 25 * 60 * 1000; // 25 minutes (compliant with GMP caching terms)
-const TOPIC_CACHE_TTL_MS = 40 * 1000; // 40 seconds live refresh cache
-const WEATHER_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const PLACE_CACHE_TTL_MS = 25 * 60 * 1000;
+const TOPIC_CACHE_TTL_MS = 40 * 1000;
+const WEATHER_CACHE_TTL_MS = 10 * 60 * 1000;
 
-// Catalog contains ONLY search queries and feed edition metadata — NO hardcoded coordinates or addresses.
-// Every location's coordinates, name, address, and Place ID are resolved live from Google Maps Platform APIs.
+// Catalog contains ONLY search queries and edition metadata — ZERO hardcoded coordinates.
 const GLOBAL_HUB_CATALOG = [
-  {
-    id: 'kr-seoul',
-    placeQuery: 'Seoul, South Korea',
-    newsQueryKo: '서울 한국 이슈',
-    newsQueryLocal: '서울 속보 트렌드',
-    snsNewsQuery: '서울 (SNS OR 커뮤니티 OR 화제 OR 트렌드)',
-    countryLabelKo: '대한민국',
-    countryCode: 'KR',
-    hl: 'ko',
-    gl: 'KR',
-    ceid: 'KR:ko',
-    snsTags: ['seoul', 'korea'],
-    hnQuery: 'Korea OR Seoul',
-    region: 'APAC',
-  },
-  {
-    id: 'kr-busan',
-    placeQuery: 'Busan, South Korea',
-    newsQueryKo: '부산 이슈',
-    newsQueryLocal: '부산 뉴스 화제',
-    snsNewsQuery: '부산 (SNS OR 화제 OR 축제 OR 핫플)',
-    countryLabelKo: '대한민국',
-    countryCode: 'KR',
-    hl: 'ko',
-    gl: 'KR',
-    ceid: 'KR:ko',
-    snsTags: ['busan', 'southkorea'],
-    hnQuery: 'Busan OR Korea',
-    region: 'APAC',
-  },
-  {
-    id: 'jp-tokyo',
-    placeQuery: 'Tokyo, Japan',
-    newsQueryKo: '도쿄 일본',
-    newsQueryLocal: '東京 話題 ニュース',
-    snsNewsQuery: '도쿄 일본 (SNS OR 화제 OR 트렌드)',
-    countryLabelKo: '일본',
-    countryCode: 'JP',
-    hl: 'ja',
-    gl: 'JP',
-    ceid: 'JP:ja',
-    snsTags: ['tokyo', 'japan'],
-    hnQuery: 'Tokyo OR Japan',
-    region: 'APAC',
-  },
-  {
-    id: 'tw-taipei',
-    placeQuery: 'Taipei, Taiwan',
-    newsQueryKo: '타이베이 대만',
-    newsQueryLocal: '台北 台灣 熱門',
-    snsNewsQuery: '대만 타이베이 (반도체 OR 화제 OR SNS)',
-    countryLabelKo: '대만',
-    countryCode: 'TW',
-    hl: 'zh-TW',
-    gl: 'TW',
-    ceid: 'TW:zh-Hant',
-    snsTags: ['taipei', 'taiwan'],
-    hnQuery: 'Taiwan OR Taipei OR TSMC',
-    region: 'APAC',
-  },
-  {
-    id: 'sg-singapore',
-    placeQuery: 'Singapore',
-    newsQueryKo: '싱가포르',
-    newsQueryLocal: 'Singapore breaking trending',
-    snsNewsQuery: 'Singapore (viral OR social OR trending)',
-    countryLabelKo: '싱가포르',
-    countryCode: 'SG',
-    hl: 'en-SG',
-    gl: 'SG',
-    ceid: 'SG:en',
-    snsTags: ['singapore'],
-    hnQuery: 'Singapore',
-    region: 'APAC',
-  },
-  {
-    id: 'th-bangkok',
-    placeQuery: 'Bangkok, Thailand',
-    newsQueryKo: '방콕 태국',
-    newsQueryLocal: 'Bangkok Thailand news',
-    snsNewsQuery: '태국 방콕 (여행 OR 화제 OR SNS)',
-    countryLabelKo: '태국',
-    countryCode: 'TH',
-    hl: 'en',
-    gl: 'TH',
-    ceid: 'TH:en',
-    snsTags: ['bangkok', 'thailand'],
-    hnQuery: 'Bangkok OR Thailand',
-    region: 'APAC',
-  },
-  {
-    id: 'in-mumbai',
-    placeQuery: 'Mumbai, India',
-    newsQueryKo: '뭄바이 인도',
-    newsQueryLocal: 'Mumbai India trending news',
-    snsNewsQuery: 'Mumbai India (viral OR trending)',
-    countryLabelKo: '인도',
-    countryCode: 'IN',
-    hl: 'en-IN',
-    gl: 'IN',
-    ceid: 'IN:en',
-    snsTags: ['mumbai', 'india'],
-    hnQuery: 'India OR Mumbai',
-    region: 'APAC',
-  },
-  {
-    id: 'au-sydney',
-    placeQuery: 'Sydney, Australia',
-    newsQueryKo: '시드니 호주',
-    newsQueryLocal: 'Sydney Australia breaking',
-    snsNewsQuery: 'Sydney Australia (viral OR social)',
-    countryLabelKo: '오스트레일리아',
-    countryCode: 'AU',
-    hl: 'en-AU',
-    gl: 'AU',
-    ceid: 'AU:en',
-    snsTags: ['sydney', 'australia'],
-    hnQuery: 'Australia OR Sydney',
-    region: 'APAC',
-  },
   {
     id: 'us-newyork',
     placeQuery: 'New York, NY, USA',
-    newsQueryKo: '뉴욕 미국',
-    newsQueryLocal: 'New York City breaking trending',
-    snsNewsQuery: 'New York NYC (viral OR social media OR trending)',
+    newsQueryEn: 'New York City breaking trending',
+    newsQueryKo: '뉴욕 미국 이슈',
+    snsQueryEn: 'New York NYC (viral OR social OR trending)',
+    snsQueryKo: '뉴욕 미국 (SNS OR 화제 OR 트렌드)',
+    countryLabelEn: 'United States',
     countryLabelKo: '미국',
     countryCode: 'US',
-    hl: 'en-US',
-    gl: 'US',
-    ceid: 'US:en',
     snsTags: ['nyc', 'newyork'],
     hnQuery: 'NYC OR "New York"',
     region: 'AMER_N',
@@ -158,89 +73,69 @@ const GLOBAL_HUB_CATALOG = [
   {
     id: 'us-sf',
     placeQuery: 'San Francisco, CA, USA',
+    newsQueryEn: 'San Francisco Silicon Valley AI tech',
     newsQueryKo: '샌프란시스코 실리콘밸리 AI',
-    newsQueryLocal: 'San Francisco Silicon Valley AI tech',
-    snsNewsQuery: 'San Francisco Silicon Valley (AI OR startup OR viral)',
+    snsQueryEn: 'Silicon Valley AI startup trending',
+    snsQueryKo: '실리콘밸리 샌프란시스코 (AI OR 화제)',
+    countryLabelEn: 'United States',
     countryLabelKo: '미국',
     countryCode: 'US',
-    hl: 'en-US',
-    gl: 'US',
-    ceid: 'US:en',
     snsTags: ['sanfrancisco', 'ai'],
-    hnQuery: '"San Francisco" OR OpenAI OR Silicon',
+    hnQuery: '"San Francisco" OR OpenAI OR AI',
     region: 'AMER_N',
-  },
-  {
-    id: 'ca-toronto',
-    placeQuery: 'Toronto, Canada',
-    newsQueryKo: '토론토 캐나다',
-    newsQueryLocal: 'Toronto Canada news trending',
-    snsNewsQuery: 'Toronto Canada (trending OR viral)',
-    countryLabelKo: '캐나다',
-    countryCode: 'CA',
-    hl: 'en-CA',
-    gl: 'CA',
-    ceid: 'CA:en',
-    snsTags: ['toronto', 'canada'],
-    hnQuery: 'Toronto OR Canada',
-    region: 'AMER_N',
-  },
-  {
-    id: 'mx-mexicocity',
-    placeQuery: 'Mexico City, Mexico',
-    newsQueryKo: '멕시코시티 멕시코',
-    newsQueryLocal: 'Ciudad de Mexico noticias tendencia',
-    snsNewsQuery: 'Ciudad de Mexico (tendencia OR redes)',
-    countryLabelKo: '멕시코',
-    countryCode: 'MX',
-    hl: 'es-419',
-    gl: 'MX',
-    ceid: 'MX:es-419',
-    snsTags: ['mexico', 'cdmx'],
-    hnQuery: 'Mexico',
-    region: 'AMER_S',
-  },
-  {
-    id: 'br-saopaulo',
-    placeQuery: 'Sao Paulo, Brazil',
-    newsQueryKo: '상파울루 브라질',
-    newsQueryLocal: 'Sao Paulo Brasil noticias',
-    snsNewsQuery: 'Sao Paulo Brasil (viral OR redes sociais)',
-    countryLabelKo: '브라질',
-    countryCode: 'BR',
-    hl: 'pt-BR',
-    gl: 'BR',
-    ceid: 'BR:pt-419',
-    snsTags: ['brazil', 'saopaulo'],
-    hnQuery: 'Brazil',
-    region: 'AMER_S',
   },
   {
     id: 'gb-london',
     placeQuery: 'London, United Kingdom',
-    newsQueryKo: '런던 영국',
-    newsQueryLocal: 'London UK breaking trending',
-    snsNewsQuery: 'London UK (viral OR social media OR trending)',
+    newsQueryEn: 'London UK breaking trending',
+    newsQueryKo: '런던 영국 이슈',
+    snsQueryEn: 'London UK (viral OR trending)',
+    snsQueryKo: '런던 영국 (SNS OR 화제)',
+    countryLabelEn: 'United Kingdom',
     countryLabelKo: '영국',
     countryCode: 'GB',
-    hl: 'en-GB',
-    gl: 'GB',
-    ceid: 'GB:en',
     snsTags: ['london', 'uk'],
     hnQuery: 'London OR UK',
     region: 'EUR',
   },
   {
+    id: 'kr-seoul',
+    placeQuery: 'Seoul, South Korea',
+    newsQueryEn: 'Seoul South Korea news tech culture',
+    newsQueryKo: '서울 한국 속보 이슈',
+    snsQueryEn: 'Seoul Korea (K-pop OR tech OR viral)',
+    snsQueryKo: '서울 (SNS OR 커뮤니티 OR 화제 OR 트렌드)',
+    countryLabelEn: 'South Korea',
+    countryLabelKo: '대한민국',
+    countryCode: 'KR',
+    snsTags: ['seoul', 'korea'],
+    hnQuery: 'Seoul OR Korea',
+    region: 'APAC',
+  },
+  {
+    id: 'jp-tokyo',
+    placeQuery: 'Tokyo, Japan',
+    newsQueryEn: 'Tokyo Japan breaking trending news',
+    newsQueryKo: '도쿄 일본 이슈',
+    snsQueryEn: 'Tokyo Japan (trending OR viral OR tech)',
+    snsQueryKo: '도쿄 일본 (SNS OR 화제)',
+    countryLabelEn: 'Japan',
+    countryLabelKo: '일본',
+    countryCode: 'JP',
+    snsTags: ['tokyo', 'japan'],
+    hnQuery: 'Tokyo OR Japan',
+    region: 'APAC',
+  },
+  {
     id: 'fr-paris',
     placeQuery: 'Paris, France',
-    newsQueryKo: '파리 프랑스',
-    newsQueryLocal: 'Paris France actualites tendances',
-    snsNewsQuery: 'Paris France (tendance OR reseaux sociaux)',
+    newsQueryEn: 'Paris France breaking news trending',
+    newsQueryKo: '파리 프랑스 이슈',
+    snsQueryEn: 'Paris France (trending OR culture)',
+    snsQueryKo: '파리 프랑스 (화제 OR 문화)',
+    countryLabelEn: 'France',
     countryLabelKo: '프랑스',
     countryCode: 'FR',
-    hl: 'fr',
-    gl: 'FR',
-    ceid: 'FR:fr',
     snsTags: ['paris', 'france'],
     hnQuery: 'Paris OR France',
     region: 'EUR',
@@ -248,88 +143,184 @@ const GLOBAL_HUB_CATALOG = [
   {
     id: 'de-berlin',
     placeQuery: 'Berlin, Germany',
-    newsQueryKo: '베를린 독일',
-    newsQueryLocal: 'Berlin Deutschland Nachrichten',
-    snsNewsQuery: 'Berlin Germany (trending OR social)',
+    newsQueryEn: 'Berlin Germany news economy tech',
+    newsQueryKo: '베를린 독일 이슈',
+    snsQueryEn: 'Berlin Germany (trending OR startup)',
+    snsQueryKo: '베를린 독일 (화제 OR 테크)',
+    countryLabelEn: 'Germany',
     countryLabelKo: '독일',
     countryCode: 'DE',
-    hl: 'de',
-    gl: 'DE',
-    ceid: 'DE:de',
     snsTags: ['berlin', 'germany'],
     hnQuery: 'Berlin OR Germany',
     region: 'EUR',
   },
   {
-    id: 'es-madrid',
-    placeQuery: 'Madrid, Spain',
-    newsQueryKo: '마드리드 스페인',
-    newsQueryLocal: 'Madrid Espana noticias tendencia',
-    snsNewsQuery: 'Madrid Spain (viral OR tendencia)',
-    countryLabelKo: '스페인',
-    countryCode: 'ES',
-    hl: 'es',
-    gl: 'ES',
-    ceid: 'ES:es',
-    snsTags: ['madrid', 'spain'],
-    hnQuery: 'Spain OR Madrid',
-    region: 'EUR',
+    id: 'sg-singapore',
+    placeQuery: 'Singapore',
+    newsQueryEn: 'Singapore breaking finance tech news',
+    newsQueryKo: '싱가포르 경제 테크',
+    snsQueryEn: 'Singapore (trending OR viral)',
+    snsQueryKo: '싱가포르 (화제 OR 트렌드)',
+    countryLabelEn: 'Singapore',
+    countryLabelKo: '싱가포르',
+    countryCode: 'SG',
+    snsTags: ['singapore'],
+    hnQuery: 'Singapore',
+    region: 'APAC',
   },
   {
-    id: 'tr-istanbul',
-    placeQuery: 'Istanbul, Turkiye',
-    newsQueryKo: '이스탄불 튀르키예',
-    newsQueryLocal: 'Istanbul Turkiye gundem haber',
-    snsNewsQuery: '이스탄불 튀르키예 (화제 OR 뉴스)',
-    countryLabelKo: '튀르키예',
-    countryCode: 'TR',
-    hl: 'tr',
-    gl: 'TR',
-    ceid: 'TR:tr',
-    snsTags: ['istanbul', 'turkiye'],
-    hnQuery: 'Istanbul OR Turkey',
-    region: 'MEA',
+    id: 'tw-taipei',
+    placeQuery: 'Taipei, Taiwan',
+    newsQueryEn: 'Taipei Taiwan semiconductor tech news',
+    newsQueryKo: '타이베이 대만 반도체 이슈',
+    snsQueryEn: 'Taiwan Taipei semiconductor AI',
+    snsQueryKo: '대만 타이베이 (반도체 OR 화제)',
+    countryLabelEn: 'Taiwan',
+    countryLabelKo: '대만',
+    countryCode: 'TW',
+    snsTags: ['taipei', 'taiwan'],
+    hnQuery: 'Taiwan OR TSMC',
+    region: 'APAC',
+  },
+  {
+    id: 'au-sydney',
+    placeQuery: 'Sydney, Australia',
+    newsQueryEn: 'Sydney Australia breaking news',
+    newsQueryKo: '시드니 호주 이슈',
+    snsQueryEn: 'Sydney Australia (trending OR viral)',
+    snsQueryKo: '시드니 호주 (화제 OR SNS)',
+    countryLabelEn: 'Australia',
+    countryLabelKo: '호주',
+    countryCode: 'AU',
+    snsTags: ['sydney', 'australia'],
+    hnQuery: 'Sydney OR Australia',
+    region: 'APAC',
+  },
+  {
+    id: 'in-mumbai',
+    placeQuery: 'Mumbai, India',
+    newsQueryEn: 'Mumbai India breaking market tech',
+    newsQueryKo: '뭄바이 인도 경제 이슈',
+    snsQueryEn: 'Mumbai India (trending OR viral)',
+    snsQueryKo: '뭄바이 인도 (화제 OR 트렌드)',
+    countryLabelEn: 'India',
+    countryLabelKo: '인도',
+    countryCode: 'IN',
+    snsTags: ['mumbai', 'india'],
+    hnQuery: 'India OR Mumbai',
+    region: 'APAC',
+  },
+  {
+    id: 'ca-toronto',
+    placeQuery: 'Toronto, Canada',
+    newsQueryEn: 'Toronto Canada breaking news',
+    newsQueryKo: '토론토 캐나다 이슈',
+    snsQueryEn: 'Toronto Canada trending',
+    snsQueryKo: '토론토 캐나다 화제',
+    countryLabelEn: 'Canada',
+    countryLabelKo: '캐나다',
+    countryCode: 'CA',
+    snsTags: ['toronto', 'canada'],
+    hnQuery: 'Toronto OR Canada',
+    region: 'AMER_N',
+  },
+  {
+    id: 'br-saopaulo',
+    placeQuery: 'Sao Paulo, Brazil',
+    newsQueryEn: 'Sao Paulo Brazil news economy',
+    newsQueryKo: '상파울루 브라질 이슈',
+    snsQueryEn: 'Brazil Sao Paulo trending',
+    snsQueryKo: '브라질 상파울루 화제',
+    countryLabelEn: 'Brazil',
+    countryLabelKo: '브라질',
+    countryCode: 'BR',
+    snsTags: ['brazil', 'saopaulo'],
+    hnQuery: 'Brazil',
+    region: 'AMER_S',
+  },
+  {
+    id: 'mx-mexicocity',
+    placeQuery: 'Mexico City, Mexico',
+    newsQueryEn: 'Mexico City breaking news',
+    newsQueryKo: '멕시코시티 멕시코 이슈',
+    snsQueryEn: 'Mexico City trending culture',
+    snsQueryKo: '멕시코시티 화제',
+    countryLabelEn: 'Mexico',
+    countryLabelKo: '멕시코',
+    countryCode: 'MX',
+    snsTags: ['mexico', 'cdmx'],
+    hnQuery: 'Mexico',
+    region: 'AMER_S',
+  },
+  {
+    id: 'es-madrid',
+    placeQuery: 'Madrid, Spain',
+    newsQueryEn: 'Madrid Spain breaking news',
+    newsQueryKo: '마드리드 스페인 이슈',
+    snsQueryEn: 'Madrid Spain trending',
+    snsQueryKo: '마드리드 스페인 화제',
+    countryLabelEn: 'Spain',
+    countryLabelKo: '스페인',
+    countryCode: 'ES',
+    snsTags: ['madrid', 'spain'],
+    hnQuery: 'Madrid OR Spain',
+    region: 'EUR',
   },
   {
     id: 'ae-dubai',
     placeQuery: 'Dubai, United Arab Emirates',
-    newsQueryKo: '두바이 아랍에미리트',
-    newsQueryLocal: 'Dubai UAE news trending',
-    snsNewsQuery: 'Dubai UAE (viral OR trending)',
+    newsQueryEn: 'Dubai UAE business tech news',
+    newsQueryKo: '두바이 UAE 경제 이슈',
+    snsQueryEn: 'Dubai UAE trending',
+    snsQueryKo: '두바이 화제 트렌드',
+    countryLabelEn: 'UAE',
     countryLabelKo: '아랍에미리트',
     countryCode: 'AE',
-    hl: 'en',
-    gl: 'AE',
-    ceid: 'AE:en',
     snsTags: ['dubai', 'uae'],
     hnQuery: 'Dubai OR UAE',
     region: 'MEA',
   },
   {
+    id: 'tr-istanbul',
+    placeQuery: 'Istanbul, Turkiye',
+    newsQueryEn: 'Istanbul Turkey news',
+    newsQueryKo: '이스탄불 튀르키예 이슈',
+    snsQueryEn: 'Istanbul Turkiye trending',
+    snsQueryKo: '이스탄불 튀르키예 화제',
+    countryLabelEn: 'Turkiye',
+    countryLabelKo: '튀르키예',
+    countryCode: 'TR',
+    snsTags: ['istanbul', 'turkiye'],
+    hnQuery: 'Istanbul OR Turkey',
+    region: 'MEA',
+  },
+  {
     id: 'za-johannesburg',
     placeQuery: 'Johannesburg, South Africa',
-    newsQueryKo: '요하네스버그 남아프리카공화국',
-    newsQueryLocal: 'Johannesburg South Africa breaking',
-    snsNewsQuery: 'South Africa Johannesburg (trending OR social)',
+    newsQueryEn: 'Johannesburg South Africa breaking news',
+    newsQueryKo: '요하네스버그 남아공 이슈',
+    snsQueryEn: 'South Africa Johannesburg trending',
+    snsQueryKo: '남아공 요하네스버그 화제',
+    countryLabelEn: 'South Africa',
     countryLabelKo: '남아프리카공화국',
     countryCode: 'ZA',
-    hl: 'en-ZA',
-    gl: 'ZA',
-    ceid: 'ZA:en',
     snsTags: ['southafrica', 'johannesburg'],
     hnQuery: '"South Africa"',
     region: 'MEA',
   },
 ];
 
-// Caches and safety latches (halt on 429/403/400 without automatic retries)
 const placeCache = new Map();
 const latchedPlaceErrors = new Map();
 const hubTopicCache = new Map();
 const countryTrendsCache = new Map();
 const weatherCache = new Map();
-let globalMastodonCache = { ts: 0, tags: [], statuses: [] };
-let globalPulseSnapshot = { ts: 0, payload: null };
+let globalMastodonCache = { ts: 0, tags: [] };
+const globalPulseSnapshots = new Map(); // keyed by lang ('en' | 'ko')
+
+function normLang(raw) {
+  return raw === 'ko' ? 'ko' : 'en';
+}
 
 function decodeEntities(str = '') {
   return String(str)
@@ -359,21 +350,21 @@ function extractXmlTag(block, tag) {
 function classifyTopicCategory(text = '', sourceType = 'NEWS') {
   const t = text.toLowerCase();
   if (
-    /ai|반도체|테크|기술|스타트업|인공지능|칩|로봇|우주|사이버|tech|chip|openai|gemini|software|crypto|quantum|data|cloud/i.test(
+    /ai|반도체|테크|기술|스타트업|인공지능|칩|로봇|우주|사이버|tech|chip|openai|gemini|software|crypto|quantum|data|cloud|apple|google|nvidia/i.test(
       t
     )
   ) {
     return 'TECH';
   }
   if (
-    /경제|증시|금리|환율|무역|관세|투자|부동산|시장|주가|은행|economy|market|stock|trade|tariff|inflation|finance|bank/i.test(
+    /경제|증시|금리|환율|무역|관세|투자|부동산|시장|주가|은행|economy|market|stock|trade|tariff|inflation|finance|bank|fed|gdp/i.test(
       t
     )
   ) {
     return 'ECONOMY';
   }
   if (
-    /문화|영화|음악|스포츠|축구|야구|올림픽|콘서트|공연|축제|여행|게임|k-pop|sport|football|music|film|festival|award|fashion/i.test(
+    /문화|영화|음악|스포츠|축구|야구|올림픽|콘서트|공연|축제|여행|게임|k-pop|sport|football|music|film|festival|award|fashion|nba|nfl/i.test(
       t
     )
   ) {
@@ -389,39 +380,69 @@ const STOPWORDS = new Set([
   'the', 'and', 'for', 'with', 'from', 'that', 'this', 'into', 'over', 'after', 'before',
   'about', 'amid', 'says', 'new', 'news', 'what', 'when', 'where', 'how', 'why', 'more',
   'will', 'have', 'has', 'are', 'was', 'were', 'been', 'their', 'they', 'them', 'than',
+  'city', 'york', 'south', 'korea', 'united', 'states', 'kingdom', 'africa', 'arab',
+  'live', 'today', 'year', '2026', 'report', 'update', 'breaking', 'first', 'could',
+  'in', 'of', 'to', 'on', 'at', 'by', 'vs', 'is', 'it', 'as', 'or', 'an', 'be', 'up', 'no',
+  'de', 'la', 'el', 'en', 'del', 'los', 'las', 'un', 'una', 'por', 'con', 'para', 'que',
+  'da', 'do', 'dos', 'das', 'em', 'du', 'des', 'le', 'les', 'et', 'sur', 'aux', 'der', 'die', 'das', 'und',
   '한국', '대한민국', '서울', '부산', '일본', '도쿄', '미국', '뉴욕', '영국', '런던', '프랑스', '파리',
   '독일', '베를린', '관련', '대한', '통해', '위해', '이번', '오늘', '내일', '기자', '뉴스', '속보',
   '보도', '발표', '현지', '세계', '글로벌', '최근', '이후', '논란', '이슈', '화제', '종합', '단독',
 ]);
 
 function extractKeywords(items, ignoreWords = []) {
-  const ignore = new Set([...STOPWORDS, ...ignoreWords.map((w) => String(w).toLowerCase())]);
+  const ignore = new Set([
+    ...STOPWORDS,
+    ...ignoreWords.flatMap((w) => String(w).toLowerCase().split(/\s+/)),
+  ]);
   const counts = new Map();
   for (const item of items) {
-    const raw = `${item.title || ''} ${(item.tags || []).join(' ')}`;
-    const tokens = raw.match(/[가-힣A-Za-z0-9#]{2,18}/g) || [];
+    const raw = `${item.keyword || ''} ${item.title || ''} ${(item.tags || []).join(' ')}`;
+    const tokens = raw.match(/[가-힣A-Za-z0-9]{2,18}/g) || [];
     for (const tok of tokens) {
-      const clean = tok.replace(/^#/, '');
-      const key = clean.toLowerCase();
-      if (clean.length < 2 || /^\d+$/.test(clean) || ignore.has(key)) continue;
-      const weight = item.sourceType === 'TREND' ? 3 : item.sourceType === 'SNS' ? 2 : 1.5;
+      const key = tok.toLowerCase();
+      const isKoreanOrUpper = /[가-힣]/.test(tok) || /^[A-Z0-9]{2,}$/.test(tok);
+      if ((!isKoreanOrUpper && tok.length < 3) || /^\d+$/.test(tok) || ignore.has(key)) continue;
+      const weight = item.sourceType === 'TREND' ? 3.4 : item.sourceType === 'SNS' ? 2.1 : 1.5;
       const prev = counts.get(key);
       counts.set(key, {
-        label: prev ? prev.label : clean,
+        label: prev ? prev.label : tok,
         score: (prev?.score || 0) + weight,
       });
     }
   }
   return [...counts.values()]
     .sort((a, b) => b.score - a.score)
-    .slice(0, 7)
+    .slice(0, 6)
     .map((x) => x.label);
 }
 
-async function fetchGoogleNewsRss(url, limit = 6, defaultSourceType = 'NEWS') {
+function makeShortTrendLabel(leadHeadline = '', keywords = [], trendKeyword = '') {
+  if (trendKeyword && trendKeyword.length <= 26) {
+    return trendKeyword;
+  }
+  const cleaned = leadHeadline
+    .replace(/^\[[^\]]+\]\s*/, '')
+    .replace(/[“”"']/g, '')
+    .split(/\s[-–—|·]\s/)[0]
+    .trim();
+  if (cleaned.length <= 32) return cleaned;
+  const words = cleaned.split(/\s+/);
+  if (words.length >= 3) {
+    let acc = '';
+    for (const w of words) {
+      if ((acc + ' ' + w).trim().length > 30) break;
+      acc = (acc + ' ' + w).trim();
+    }
+    if (acc.length >= 10) return `${acc}…`;
+  }
+  return keywords[0] ? `#${keywords[0]}` : `${cleaned.slice(0, 28)}…`;
+}
+
+async function fetchGoogleNewsRss(url, limit = 6, defaultSourceType = 'NEWS', lang = 'en') {
   try {
     const resp = await fetch(url, {
-      headers: { 'User-Agent': 'GlobalTopicPulse3D/1.0' },
+      headers: { 'User-Agent': 'GlobalTopicPulse3D/1.1' },
       signal: AbortSignal.timeout(4500),
     });
     if (!resp.ok) return [];
@@ -430,12 +451,13 @@ async function fetchGoogleNewsRss(url, limit = 6, defaultSourceType = 'NEWS') {
     const results = [];
     for (const block of itemBlocks.slice(0, limit)) {
       const rawTitle = extractXmlTag(block, 'title');
-      const source = extractXmlTag(block, 'source') || 'Google News';
+      const source = extractXmlTag(block, 'source') || 'News';
       const link = extractXmlTag(block, 'link');
       const pubDate = extractXmlTag(block, 'pubDate');
-      const cleanTitle = source && rawTitle.endsWith(` - ${source}`)
-        ? rawTitle.slice(0, -(` - ${source}`).length).trim()
-        : rawTitle;
+      const cleanTitle =
+        source && rawTitle.endsWith(` - ${source}`)
+          ? rawTitle.slice(0, -` - ${source}`.length).trim()
+          : rawTitle;
       if (!cleanTitle) continue;
       const ts = pubDate ? Date.parse(pubDate) : Date.now();
       results.push({
@@ -445,7 +467,14 @@ async function fetchGoogleNewsRss(url, limit = 6, defaultSourceType = 'NEWS') {
         url: link,
         publishedAt: Number.isFinite(ts) ? new Date(ts).toISOString() : new Date().toISOString(),
         sourceType: defaultSourceType,
-        platform: defaultSourceType === 'SNS' ? 'SNS 화제·미디어' : '실시간 뉴스',
+        platform:
+          defaultSourceType === 'SNS'
+            ? lang === 'ko'
+              ? 'SNS 화제'
+              : 'Social Buzz'
+            : lang === 'ko'
+              ? '실시간 뉴스'
+              : 'Live News',
         category: classifyTopicCategory(cleanTitle, defaultSourceType),
       });
     }
@@ -455,15 +484,16 @@ async function fetchGoogleNewsRss(url, limit = 6, defaultSourceType = 'NEWS') {
   }
 }
 
-async function fetchCountryTrends(countryCode) {
+async function fetchCountryTrends(countryCode, lang = 'en') {
   if (!countryCode) return [];
-  const cached = countryTrendsCache.get(countryCode);
+  const cacheKey = `${countryCode}:${lang}`;
+  const cached = countryTrendsCache.get(cacheKey);
   if (cached && Date.now() - cached.ts < 90 * 1000) return cached.items;
 
   try {
     const url = `https://trends.google.com/trending/rss?geo=${encodeURIComponent(countryCode)}`;
     const resp = await fetch(url, {
-      headers: { 'User-Agent': 'GlobalTopicPulse3D/1.0' },
+      headers: { 'User-Agent': 'GlobalTopicPulse3D/1.1' },
       signal: AbortSignal.timeout(4500),
     });
     if (!resp.ok) return [];
@@ -472,28 +502,28 @@ async function fetchCountryTrends(countryCode) {
     const items = [];
     for (const block of blocks.slice(0, 6)) {
       const keyword = extractXmlTag(block, 'title');
-      const traffic = extractXmlTag(block, 'ht:approx_traffic') || '급상승';
+      const traffic = extractXmlTag(block, 'ht:approx_traffic') || (lang === 'ko' ? '급상승' : 'Surging');
       const newsTitle = extractXmlTag(block, 'ht:news_item_title');
       const newsUrl = extractXmlTag(block, 'ht:news_item_url') || extractXmlTag(block, 'link');
-      const newsSource = extractXmlTag(block, 'ht:news_item_source') || 'Google Trends';
+      const newsSource = extractXmlTag(block, 'ht:news_item_source') || 'Trends';
       const pubDate = extractXmlTag(block, 'pubDate');
       if (!keyword) continue;
       const ts = pubDate ? Date.parse(pubDate) : Date.now();
       items.push({
         id: `tr-${countryCode}-${Buffer.from(keyword).toString('base64url').slice(0, 14)}`,
-        title: newsTitle ? `[${keyword}] ${newsTitle}` : keyword,
+        title: newsTitle ? `${keyword} — ${newsTitle}` : keyword,
         keyword,
         traffic,
         publisher: newsSource,
         url: newsUrl,
         publishedAt: Number.isFinite(ts) ? new Date(ts).toISOString() : new Date().toISOString(),
         sourceType: 'TREND',
-        platform: `급상승 트렌드 (${traffic})`,
+        platform: lang === 'ko' ? `급상승 (${traffic})` : `Trending (${traffic})`,
         category: classifyTopicCategory(`${keyword} ${newsTitle}`, 'TREND'),
         tags: [keyword],
       });
     }
-    countryTrendsCache.set(countryCode, { ts: Date.now(), items });
+    countryTrendsCache.set(cacheKey, { ts: Date.now(), items });
     return items;
   } catch {
     return [];
@@ -506,7 +536,7 @@ async function fetchMastodonTagPosts(tag, limit = 4) {
   try {
     const url = `https://mastodon.social/api/v1/timelines/tag/${encodeURIComponent(cleanTag)}?limit=${limit}`;
     const resp = await fetch(url, {
-      headers: { 'User-Agent': 'GlobalTopicPulse3D/1.0' },
+      headers: { 'User-Agent': 'GlobalTopicPulse3D/1.1' },
       signal: AbortSignal.timeout(4200),
     });
     if (!resp.ok) return [];
@@ -517,15 +547,18 @@ async function fetchMastodonTagPosts(tag, limit = 4) {
         const text = stripHtml(post.content || '');
         if (!text || text.length < 12) return null;
         const tags = Array.isArray(post.tags) ? post.tags.slice(0, 4).map((t) => t.name) : [cleanTag];
-        const engagement = (Number(post.reblogs_count) || 0) + (Number(post.favourites_count) || 0) + (Number(post.replies_count) || 0);
+        const engagement =
+          (Number(post.reblogs_count) || 0) +
+          (Number(post.favourites_count) || 0) +
+          (Number(post.replies_count) || 0);
         return {
           id: `masto-${post.id}`,
           title: text.length > 140 ? `${text.slice(0, 138)}…` : text,
-          publisher: `@${post.account?.acct || 'social'} · Mastodon`,
+          publisher: `@${post.account?.acct || 'social'}`,
           url: post.url || `https://mastodon.social/tags/${cleanTag}`,
           publishedAt: post.created_at || new Date().toISOString(),
           sourceType: 'SNS',
-          platform: 'Mastodon 실시간 SNS',
+          platform: 'Mastodon',
           category: 'SNS',
           engagement,
           tags,
@@ -537,12 +570,12 @@ async function fetchMastodonTagPosts(tag, limit = 4) {
   }
 }
 
-async function fetchHackerNewsLive(query, limit = 3) {
+async function fetchHackerNewsLive(query, limit = 3, lang = 'en') {
   if (!query) return [];
   try {
     const url = `https://hn.algolia.com/api/v1/search_by_date?query=${encodeURIComponent(query)}&tags=story&hitsPerPage=${limit}`;
     const resp = await fetch(url, {
-      headers: { 'User-Agent': 'GlobalTopicPulse3D/1.0' },
+      headers: { 'User-Agent': 'GlobalTopicPulse3D/1.1' },
       signal: AbortSignal.timeout(4000),
     });
     if (!resp.ok) return [];
@@ -552,11 +585,14 @@ async function fetchHackerNewsLive(query, limit = 3) {
       .map((h) => ({
         id: `hn-${h.objectID}`,
         title: h.title,
-        publisher: `HN @${h.author || 'community'} · 댓글 ${h.num_comments || 0}`,
+        publisher:
+          lang === 'ko'
+            ? `HN @${h.author || 'community'} · 댓글 ${h.num_comments || 0}`
+            : `HN @${h.author || 'community'} · ${h.num_comments || 0} comments`,
         url: h.url || `https://news.ycombinator.com/item?id=${h.objectID}`,
         publishedAt: h.created_at || new Date().toISOString(),
         sourceType: 'SNS',
-        platform: 'Hacker News 커뮤니티',
+        platform: 'Hacker News',
         category: classifyTopicCategory(h.title, 'SNS'),
         engagement: (Number(h.points) || 0) + (Number(h.num_comments) || 0),
       }));
@@ -570,8 +606,8 @@ async function fetchGlobalMastodonTrends() {
     return globalMastodonCache;
   }
   try {
-    const resp = await fetch('https://mastodon.social/api/v1/trends/tags?limit=12', {
-      headers: { 'User-Agent': 'GlobalTopicPulse3D/1.0' },
+    const resp = await fetch('https://mastodon.social/api/v1/trends/tags?limit=10', {
+      headers: { 'User-Agent': 'GlobalTopicPulse3D/1.1' },
       signal: AbortSignal.timeout(4200),
     });
     if (!resp.ok) return globalMastodonCache;
@@ -581,34 +617,36 @@ async function fetchGlobalMastodonTrends() {
           const uses = Array.isArray(t.history)
             ? t.history.slice(0, 2).reduce((sum, h) => sum + (Number(h.uses) || 0), 0)
             : 0;
-          return {
-            name: t.name,
-            url: t.url,
-            uses,
-          };
+          return { name: t.name, url: t.url, uses };
         })
       : [];
-    globalMastodonCache = { ts: Date.now(), tags, statuses: [] };
+    globalMastodonCache = { ts: Date.now(), tags };
     return globalMastodonCache;
   } catch {
     return globalMastodonCache;
   }
 }
 
-// Resolve a location strictly through Google Maps Places API (New) with server key & halt-on-error latch
-async function resolveLocationViaGmp(queryKey, textQuery, forceRetry = false) {
+async function resolveLocationViaGmp(queryKey, textQuery, lang = 'en', forceRetry = false) {
   const apiKey = process.env.GOOGLE_MAPS_API_KEY;
   if (!apiKey) {
-    return { error: '서버에 GOOGLE_MAPS_API_KEY가 설정되어 있지 않습니다.', status: 500 };
+    return {
+      error:
+        lang === 'ko'
+          ? '서버에 GOOGLE_MAPS_API_KEY가 설정되어 있지 않습니다.'
+          : 'Missing GOOGLE_MAPS_API_KEY on server.',
+      status: 500,
+    };
   }
 
+  const cacheKey = `${queryKey}:${lang}`;
   if (forceRetry) {
-    latchedPlaceErrors.delete(queryKey);
-  } else if (latchedPlaceErrors.has(queryKey)) {
-    return latchedPlaceErrors.get(queryKey);
+    latchedPlaceErrors.delete(cacheKey);
+  } else if (latchedPlaceErrors.has(cacheKey)) {
+    return latchedPlaceErrors.get(cacheKey);
   }
 
-  const cached = placeCache.get(queryKey);
+  const cached = placeCache.get(cacheKey);
   if (cached && Date.now() - cached.ts < PLACE_CACHE_TTL_MS) {
     return { place: cached.place };
   }
@@ -625,7 +663,7 @@ async function resolveLocationViaGmp(queryKey, textQuery, forceRetry = false) {
       body: JSON.stringify({
         textQuery,
         pageSize: 1,
-        languageCode: 'ko',
+        languageCode: lang,
       }),
       signal: AbortSignal.timeout(6000),
     });
@@ -633,22 +671,22 @@ async function resolveLocationViaGmp(queryKey, textQuery, forceRetry = false) {
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
       const errObj = {
-        error: data?.error?.message || `Google Maps Places API 오류 (${resp.status})`,
+        error: data?.error?.message || `Google Maps Places API error (${resp.status})`,
         status: resp.status,
       };
       if (resp.status === 429 || resp.status === 403 || resp.status === 400) {
-        latchedPlaceErrors.set(queryKey, errObj);
+        latchedPlaceErrors.set(cacheKey, errObj);
       }
       return errObj;
     }
 
     const p = data?.places?.[0];
     if (!p?.location) {
-      return { error: `'${textQuery}' 위치 좌표를 Google Maps API에서 찾을 수 없습니다.`, status: 404 };
+      return { error: `Location not found for '${textQuery}'.`, status: 404 };
     }
 
-    const countryComp = (p.addressComponents || []).find((c) =>
-      Array.isArray(c.types) && c.types.includes('country')
+    const countryComp = (p.addressComponents || []).find(
+      (c) => Array.isArray(c.types) && c.types.includes('country')
     );
 
     const resolved = {
@@ -667,25 +705,27 @@ async function resolveLocationViaGmp(queryKey, textQuery, forceRetry = false) {
             east: p.viewport.high?.longitude ?? p.location.longitude + 0.15,
           }
         : null,
-      googleMapsUri: p.googleMapsUri || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(textQuery)}&query_place_id=${encodeURIComponent(p.id)}`,
+      googleMapsUri:
+        p.googleMapsUri ||
+        `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(textQuery)}&query_place_id=${encodeURIComponent(p.id)}`,
       countryCode: countryComp?.shortText || '',
       countryName: countryComp?.longText || '',
     };
 
-    placeCache.set(queryKey, { ts: Date.now(), place: resolved });
+    placeCache.set(cacheKey, { ts: Date.now(), place: resolved });
     return { place: resolved };
   } catch {
-    return { error: 'Google Maps Places API 서버 연결에 실패했습니다.', status: 502 };
+    return { error: 'Failed to reach Google Maps Places API.', status: 502 };
   }
 }
 
-async function resolvePlaceByIdViaGmp(placeId, sessionToken, forceRetry = false) {
+async function resolvePlaceByIdViaGmp(placeId, sessionToken, lang = 'en', forceRetry = false) {
   const cleanId = String(placeId || '').replace(/^places\//, '');
   if (!PLACE_ID_RE.test(cleanId)) {
-    return { error: '유효하지 않은 Place ID입니다.', status: 400 };
+    return { error: 'Invalid Place ID.', status: 400 };
   }
 
-  const cacheKey = `id:${cleanId}`;
+  const cacheKey = `id:${cleanId}:${lang}`;
   if (forceRetry) {
     latchedPlaceErrors.delete(cacheKey);
   } else if (latchedPlaceErrors.has(cacheKey)) {
@@ -699,12 +739,12 @@ async function resolvePlaceByIdViaGmp(placeId, sessionToken, forceRetry = false)
 
   const apiKey = process.env.GOOGLE_MAPS_API_KEY;
   if (!apiKey) {
-    return { error: '서버에 GOOGLE_MAPS_API_KEY가 설정되어 있지 않습니다.', status: 500 };
+    return { error: 'Missing GOOGLE_MAPS_API_KEY on server.', status: 500 };
   }
 
   try {
     const u = new URL(`https://places.googleapis.com/v1/places/${encodeURIComponent(cleanId)}`);
-    u.searchParams.set('languageCode', 'ko');
+    u.searchParams.set('languageCode', lang);
     if (typeof sessionToken === 'string' && sessionToken.length > 0 && sessionToken.length <= 128) {
       u.searchParams.set('sessionToken', sessionToken);
     }
@@ -720,7 +760,7 @@ async function resolvePlaceByIdViaGmp(placeId, sessionToken, forceRetry = false)
     const p = await resp.json().catch(() => ({}));
     if (!resp.ok) {
       const errObj = {
-        error: p?.error?.message || `Google Maps Place Details 오류 (${resp.status})`,
+        error: p?.error?.message || `Google Maps Place Details error (${resp.status})`,
         status: resp.status,
       };
       if (resp.status === 429 || resp.status === 403 || resp.status === 400) {
@@ -730,11 +770,11 @@ async function resolvePlaceByIdViaGmp(placeId, sessionToken, forceRetry = false)
     }
 
     if (!p?.location) {
-      return { error: '선택한 장소의 좌표 정보가 없습니다.', status: 404 };
+      return { error: 'Selected place has no coordinates.', status: 404 };
     }
 
-    const countryComp = (p.addressComponents || []).find((c) =>
-      Array.isArray(c.types) && c.types.includes('country')
+    const countryComp = (p.addressComponents || []).find(
+      (c) => Array.isArray(c.types) && c.types.includes('country')
     );
 
     const resolved = {
@@ -761,12 +801,12 @@ async function resolvePlaceByIdViaGmp(placeId, sessionToken, forceRetry = false)
     placeCache.set(cacheKey, { ts: Date.now(), place: resolved });
     return { place: resolved };
   } catch {
-    return { error: 'Google Maps Place Details 요청에 실패했습니다.', status: 502 };
+    return { error: 'Failed to fetch Place Details from Google Maps.', status: 502 };
   }
 }
 
-async function fetchWeatherForCoords(lat, lng) {
-  const key = `${lat.toFixed(2)},${lng.toFixed(2)}`;
+async function fetchWeatherForCoords(lat, lng, lang = 'en') {
+  const key = `${lat.toFixed(2)},${lng.toFixed(2)}:${lang}`;
   const cached = weatherCache.get(key);
   if (cached && Date.now() - cached.ts < WEATHER_CACHE_TTL_MS) return cached.data;
 
@@ -777,7 +817,7 @@ async function fetchWeatherForCoords(lat, lng) {
     const u = new URL('https://weather.googleapis.com/v1/currentConditions:lookup');
     u.searchParams.set('location.latitude', String(lat));
     u.searchParams.set('location.longitude', String(lng));
-    u.searchParams.set('languageCode', 'ko');
+    u.searchParams.set('languageCode', lang);
     const resp = await fetch(u, {
       headers: { 'X-Goog-Api-Key': apiKey },
       signal: AbortSignal.timeout(4500),
@@ -788,7 +828,9 @@ async function fetchWeatherForCoords(lat, lng) {
       timeZoneId: raw?.timeZone?.id || null,
       conditionText: raw?.weatherCondition?.description?.text || '',
       temperatureC:
-        typeof raw?.temperature?.degrees === 'number' ? Math.round(raw.temperature.degrees * 10) / 10 : null,
+        typeof raw?.temperature?.degrees === 'number'
+          ? Math.round(raw.temperature.degrees * 10) / 10
+          : null,
       isDaytime: Boolean(raw?.isDaytime),
     };
     weatherCache.set(key, { ts: Date.now(), data });
@@ -798,38 +840,39 @@ async function fetchWeatherForCoords(lat, lng) {
   }
 }
 
-async function collectTopicsForHub(meta, place, deep = false) {
-  const cacheKey = `${meta.id}:${deep ? 'deep' : 'summary'}`;
+async function collectTopicsForHub(meta, place, lang = 'en', deep = false) {
+  const cacheKey = `${meta.id}:${lang}:${deep ? 'deep' : 'summary'}`;
   const cached = hubTopicCache.get(cacheKey);
   if (cached && Date.now() - cached.ts < TOPIC_CACHE_TTL_MS) {
     return cached.data;
   }
 
-  const newsKoUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(meta.newsQueryKo)}&hl=ko&gl=KR&ceid=KR:ko`;
-  const newsLocalUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(meta.newsQueryLocal)}&hl=${encodeURIComponent(meta.hl)}&gl=${encodeURIComponent(meta.gl)}&ceid=${encodeURIComponent(meta.ceid)}`;
-  const snsNewsUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(meta.snsNewsQuery)}&hl=ko&gl=KR&ceid=KR:ko`;
+  const newsEdition =
+    lang === 'ko' ? 'hl=ko&gl=KR&ceid=KR:ko' : 'hl=en-US&gl=US&ceid=US:en';
+  const primaryNewsQuery = lang === 'ko' ? meta.newsQueryKo : meta.newsQueryEn;
+  const snsNewsQuery = lang === 'ko' ? meta.snsQueryKo : meta.snsQueryEn;
 
-  const [newsKo, newsLocal, trends, mastoPrimary, hnPosts, snsNews] = await Promise.all([
-    fetchGoogleNewsRss(newsKoUrl, deep ? 8 : 4, 'NEWS'),
-    meta.hl === 'ko' ? Promise.resolve([]) : fetchGoogleNewsRss(newsLocalUrl, deep ? 6 : 3, 'NEWS'),
-    fetchCountryTrends(meta.countryCode),
+  const primaryNewsUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(primaryNewsQuery)}&${newsEdition}`;
+  const snsNewsUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(snsNewsQuery)}&${newsEdition}`;
+
+  const [primaryNews, trends, mastoPosts, hnPosts, snsNews] = await Promise.all([
+    fetchGoogleNewsRss(primaryNewsUrl, deep ? 8 : 4, 'NEWS', lang),
+    fetchCountryTrends(meta.countryCode, lang),
     fetchMastodonTagPosts(meta.snsTags?.[0] || place.name, deep ? 6 : 3),
-    fetchHackerNewsLive(meta.hnQuery || place.name, deep ? 4 : 2),
-    fetchGoogleNewsRss(snsNewsUrl, deep ? 5 : 2, 'SNS'),
+    fetchHackerNewsLive(meta.hnQuery || place.name, deep ? 4 : 2, lang),
+    fetchGoogleNewsRss(snsNewsUrl, deep ? 5 : 2, 'SNS', lang),
   ]);
 
-  const snsCombined = [...mastoPrimary, ...hnPosts, ...snsNews].sort(
+  const snsCombined = [...mastoPosts, ...hnPosts, ...snsNews].sort(
     (a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt)
   );
-  const newsCombined = [...newsKo, ...newsLocal];
-  const allTopics = [...newsKo.slice(0, 3), ...trends.slice(0, 2), ...snsCombined.slice(0, 3), ...newsLocal.slice(0, 2)];
+  const allTopics = [...primaryNews.slice(0, 3), ...trends.slice(0, 2), ...snsCombined.slice(0, 3)];
 
   const keywords = extractKeywords(
-    [...trends, ...newsKo, ...snsCombined, ...newsLocal],
-    [place.name, meta.countryLabelKo, ...(meta.snsTags || [])]
+    [...trends, ...primaryNews, ...snsCombined],
+    [place.name, meta.countryLabelEn, meta.countryLabelKo, ...(meta.snsTags || [])]
   );
 
-  // Compute dynamic real-time buzz score (35..99) based on fresh stories, trend volume, and SNS posts
   const recentCount = allTopics.filter(
     (item) => Date.now() - Date.parse(item.publishedAt) < 12 * 3600 * 1000
   ).length;
@@ -841,12 +884,11 @@ async function collectTopicsForHub(meta, place, deep = false) {
   const buzzScore = Math.min(
     99,
     Math.max(
-      42,
-      Math.round(36 + newsCombined.length * 3.2 + snsCombined.length * 3.6 + recentCount * 2.4 + trafficBonus)
+      45,
+      Math.round(38 + primaryNews.length * 3.4 + snsCombined.length * 3.6 + recentCount * 2.4 + trafficBonus)
     )
   );
 
-  // Determine dominant topic category
   const catTally = {};
   for (const item of allTopics) {
     catTally[item.category] = (catTally[item.category] || 0) + 1;
@@ -855,24 +897,29 @@ async function collectTopicsForHub(meta, place, deep = false) {
     Object.entries(catTally).sort((a, b) => b[1] - a[1])[0]?.[0] || 'BREAKING';
 
   const leadHeadline =
-    newsKo[0]?.title || trends[0]?.title || snsCombined[0]?.title || newsLocal[0]?.title || `${place.name} 실시간 토픽 수집 중`;
+    primaryNews[0]?.title ||
+    trends[0]?.title ||
+    snsCombined[0]?.title ||
+    (lang === 'ko' ? `${place.name} 실시간 트렌드` : `Live updates in ${place.name}`);
+
+  const topTrendTitle = makeShortTrendLabel(leadHeadline, keywords, trends[0]?.keyword || '');
 
   const result = {
     buzzScore,
     dominantCategory,
     leadHeadline,
+    topTrendTitle,
     keywords,
     counts: {
-      news: newsCombined.length,
+      news: primaryNews.length,
       sns: snsCombined.length,
       trends: trends.length,
-      total: newsCombined.length + snsCombined.length + trends.length,
+      total: primaryNews.length + snsCombined.length + trends.length,
     },
-    previewTopics: allTopics.slice(0, 6),
+    previewTopics: allTopics.slice(0, 5),
     ...(deep
       ? {
-          newsKo,
-          newsLocal,
+          news: primaryNews,
           sns: snsCombined,
           trends,
         }
@@ -895,8 +942,8 @@ function buildResonanceArcs(hubs) {
       const highBuzzSameCategory =
         !shared &&
         a.dominantCategory === b.dominantCategory &&
-        a.buzzScore >= 78 &&
-        b.buzzScore >= 78 &&
+        a.buzzScore >= 80 &&
+        b.buzzScore >= 80 &&
         a.region !== b.region;
 
       if (shared || highBuzzSameCategory) {
@@ -915,7 +962,7 @@ function buildResonanceArcs(hubs) {
           category: a.dominantCategory,
         });
       }
-      if (arcs.length >= 16) return arcs;
+      if (arcs.length >= 14) return arcs;
     }
   }
   return arcs;
@@ -938,35 +985,47 @@ async function mapWithConcurrency(items, limit, worker) {
 // API Routes
 // ---------------------------------------------------------------------------
 
-// 1. Global Pulse Snapshot (resolves 20 world hubs via GMP + real-time News/SNS/Trends)
+// 0. App Version & Release Changelog Metadata
+app.get('/api/version', (_req, res) => {
+  res.json({
+    name: pkg.name || 'global-topic-pulse-3d',
+    version: APP_VERSION,
+    releases: RELEASE_HISTORY,
+  });
+});
+
+// 1. Global Pulse Snapshot (English default, bilingual EN/KO via ?lang=en|ko)
 app.get('/api/topics/pulse', async (req, res) => {
+  const lang = normLang(req.query.lang);
   const forceRefresh = req.query.refresh === '1';
   const retryMaps = req.query.retryMaps === '1';
 
+  const existingSnap = globalPulseSnapshots.get(lang);
   if (
     !forceRefresh &&
     !retryMaps &&
-    globalPulseSnapshot.payload &&
-    Date.now() - globalPulseSnapshot.ts < TOPIC_CACHE_TTL_MS
+    existingSnap?.payload &&
+    Date.now() - existingSnap.ts < TOPIC_CACHE_TTL_MS
   ) {
-    return res.json(globalPulseSnapshot.payload);
+    return res.json(existingSnap.payload);
   }
 
   let firstMapsError = null;
 
   const [resolvedHubs, globalMastodon] = await Promise.all([
     mapWithConcurrency(GLOBAL_HUB_CATALOG, 3, async (meta) => {
-      const gmp = await resolveLocationViaGmp(meta.id, meta.placeQuery, retryMaps);
+      const gmp = await resolveLocationViaGmp(meta.id, meta.placeQuery, lang, retryMaps);
       if (!gmp.place) {
         if (!firstMapsError && gmp.error) firstMapsError = gmp.error;
         return null;
       }
-      const topicBundle = await collectTopicsForHub(meta, gmp.place, false);
+      const topicBundle = await collectTopicsForHub(meta, gmp.place, lang, false);
       return {
         id: meta.id,
         placeId: gmp.place.placeId,
         name: gmp.place.name,
-        countryName: gmp.place.countryName || meta.countryLabelKo,
+        countryName:
+          gmp.place.countryName || (lang === 'ko' ? meta.countryLabelKo : meta.countryLabelEn),
         countryCode: gmp.place.countryCode || meta.countryCode,
         formattedAddress: gmp.place.formattedAddress,
         googleMapsUri: gmp.place.googleMapsUri,
@@ -979,44 +1038,33 @@ app.get('/api/topics/pulse', async (req, res) => {
     fetchGlobalMastodonTrends(),
   ]);
 
-  const hubs = resolvedHubs.filter(Boolean).sort((a, b) => b.buzzScore - a.buzzScore);
+  const hubs = resolvedHubs
+    .filter(Boolean)
+    .sort((a, b) => b.buzzScore - a.buzzScore)
+    .map((h, idx) => ({ ...h, rank: idx + 1 }));
+
   const arcs = buildResonanceArcs(hubs);
 
-  const tickerItems = hubs
-    .flatMap((h) =>
-      (h.previewTopics || []).slice(0, 2).map((t) => ({
-        id: `${h.id}-${t.id}`,
-        hubId: h.id,
-        cityName: h.name,
-        countryName: h.countryName,
-        title: t.title,
-        sourceType: t.sourceType,
-        platform: t.platform,
-        publishedAt: t.publishedAt,
-        url: t.url,
-      }))
-    )
-    .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
-    .slice(0, 24);
-
   const payload = {
+    version: APP_VERSION,
+    lang,
     updatedAt: new Date().toISOString(),
     hubs,
     arcs,
     globalSnsTags: globalMastodon.tags,
-    ticker: tickerItems,
-    mapsError: firstMapsError,
+    mapsError: hubs.length === 0 ? firstMapsError : null,
   };
 
   if (hubs.length > 0) {
-    globalPulseSnapshot = { ts: Date.now(), payload };
+    globalPulseSnapshots.set(lang, { ts: Date.now(), payload });
   }
 
   return res.status(hubs.length === 0 && firstMapsError ? 502 : 200).json(payload);
 });
 
-// 2. Deep Real-Time Briefing for a Catalog Hub OR Any User-Searched World City/Country (by GMP placeId)
+// 2. Deep Real-Time Briefing for Selected Map Marker or Custom Searched Location
 app.get('/api/topics/location', async (req, res) => {
+  const lang = normLang(req.query.lang);
   const hubId = typeof req.query.hubId === 'string' ? req.query.hubId.trim() : '';
   const placeId = typeof req.query.placeId === 'string' ? req.query.placeId.trim() : '';
   const sessionToken = typeof req.query.sessionToken === 'string' ? req.query.sessionToken.trim() : '';
@@ -1026,15 +1074,15 @@ app.get('/api/topics/location', async (req, res) => {
   let place = null;
 
   if (meta) {
-    const gmp = await resolveLocationViaGmp(meta.id, meta.placeQuery, retryMaps);
+    const gmp = await resolveLocationViaGmp(meta.id, meta.placeQuery, lang, retryMaps);
     if (!gmp.place) {
-      return res.status(gmp.status || 502).json({ error: gmp.error || '위치 조회 실패' });
+      return res.status(gmp.status || 502).json({ error: gmp.error || 'Failed to resolve location.' });
     }
     place = gmp.place;
   } else if (placeId) {
-    const gmp = await resolvePlaceByIdViaGmp(placeId, sessionToken, retryMaps);
+    const gmp = await resolvePlaceByIdViaGmp(placeId, sessionToken, lang, retryMaps);
     if (!gmp.place) {
-      return res.status(gmp.status || 502).json({ error: gmp.error || '장소 상세 조회 실패' });
+      return res.status(gmp.status || 502).json({ error: gmp.error || 'Failed to resolve Place ID.' });
     }
     place = gmp.place;
     const cc = (place.countryCode || 'US').toUpperCase();
@@ -1042,32 +1090,32 @@ app.get('/api/topics/location', async (req, res) => {
     meta = {
       id: `custom-${place.placeId}`,
       placeQuery: place.formattedAddress || place.name,
+      newsQueryEn: `${place.name} ${place.countryName || ''} news`.trim(),
       newsQueryKo: `${place.name} ${place.countryName || ''}`.trim(),
-      newsQueryLocal: `${place.name} ${place.countryName || ''} news`.trim(),
-      snsNewsQuery: `${place.name} (SNS OR 화제 OR viral OR trending)`,
+      snsQueryEn: `${place.name} (viral OR trending OR social)`,
+      snsQueryKo: `${place.name} (SNS OR 화제 OR 트렌드)`,
+      countryLabelEn: place.countryName || cc,
       countryLabelKo: place.countryName || cc,
       countryCode: cc,
-      hl: cc === 'KR' ? 'ko' : 'en',
-      gl: cc,
-      ceid: cc === 'KR' ? 'KR:ko' : 'US:en',
       snsTags: [cleanTag],
       hnQuery: place.name,
       region: 'CUSTOM',
     };
   } else {
-    return res.status(400).json({ error: 'hubId 또는 placeId 파라미터가 필요합니다.' });
+    return res.status(400).json({ error: 'hubId or placeId query parameter is required.' });
   }
 
   const [deepTopics, weather] = await Promise.all([
-    collectTopicsForHub(meta, place, true),
-    fetchWeatherForCoords(place.position.lat, place.position.lng),
+    collectTopicsForHub(meta, place, lang, true),
+    fetchWeatherForCoords(place.position.lat, place.position.lng, lang),
   ]);
 
   return res.json({
     id: meta.id,
     placeId: place.placeId,
     name: place.name,
-    countryName: place.countryName || meta.countryLabelKo,
+    countryName:
+      place.countryName || (lang === 'ko' ? meta.countryLabelKo : meta.countryLabelEn),
     countryCode: place.countryCode || meta.countryCode,
     formattedAddress: place.formattedAddress,
     googleMapsUri: place.googleMapsUri,
@@ -1079,16 +1127,17 @@ app.get('/api/topics/location', async (req, res) => {
   });
 });
 
-// 3. Narrow Fixed-Purpose Google Maps Places Autocomplete Proxy (Cities, Regions & Countries)
+// 3. Google Maps Places Autocomplete Proxy (Bilingual EN/KO)
 app.post('/api/places/autocomplete', async (req, res) => {
   const apiKey = process.env.GOOGLE_MAPS_API_KEY;
   if (!apiKey) {
-    return res.status(500).json({ error: '서버에 GOOGLE_MAPS_API_KEY가 설정되어 있지 않습니다.' });
+    return res.status(500).json({ error: 'Missing GOOGLE_MAPS_API_KEY on server.' });
   }
 
+  const lang = normLang(req.body?.lang);
   const input = typeof req.body?.input === 'string' ? req.body.input.trim() : '';
   if (input.length < 2 || input.length > 200) {
-    return res.status(400).json({ error: '검색어는 2~200자 사이로 입력해 주세요.' });
+    return res.status(400).json({ error: 'Query must be between 2 and 200 characters.' });
   }
 
   const sessionToken =
@@ -1107,7 +1156,7 @@ app.post('/api/places/autocomplete', async (req, res) => {
       },
       body: JSON.stringify({
         input,
-        languageCode: 'ko',
+        languageCode: lang,
         includedPrimaryTypes: ['locality', 'administrative_area_level_1', 'country'],
         ...(sessionToken ? { sessionToken } : {}),
       }),
@@ -1118,30 +1167,31 @@ app.post('/api/places/autocomplete', async (req, res) => {
     if (!resp.ok) {
       return res
         .status(resp.status)
-        .json({ error: data?.error?.message || `장소 자동완성 오류 (${resp.status})` });
+        .json({ error: data?.error?.message || `Autocomplete error (${resp.status})` });
     }
     return res.json(data);
   } catch {
-    return res.status(502).json({ error: 'Google Maps 장소 자동완성 서버에 연결할 수 없습니다.' });
+    return res.status(502).json({ error: 'Failed to reach Google Maps Autocomplete API.' });
   }
 });
 
-// 4. Narrow Fixed-Purpose Google Maps Geocoding v4 Proxy
+// 4. Google Maps Geocoding v4 Proxy
 app.get('/api/geocode', async (req, res) => {
   const apiKey = process.env.GOOGLE_MAPS_API_KEY;
   if (!apiKey) {
-    return res.status(500).json({ error: '서버에 GOOGLE_MAPS_API_KEY가 설정되어 있지 않습니다.' });
+    return res.status(500).json({ error: 'Missing GOOGLE_MAPS_API_KEY on server.' });
   }
 
+  const lang = normLang(req.query?.lang);
   const address = typeof req.query?.address === 'string' ? req.query.address.trim() : '';
   if (!address || address.length > 300) {
-    return res.status(400).json({ error: 'address (1~300자)가 필요합니다.' });
+    return res.status(400).json({ error: 'address (1-300 chars) required.' });
   }
 
   try {
     const u = new URL('https://geocode.googleapis.com/v4/geocode/address');
     u.searchParams.set('address.addressLines', address);
-    u.searchParams.set('languageCode', 'ko');
+    u.searchParams.set('languageCode', lang);
     const resp = await fetch(u, {
       headers: {
         'X-Goog-Api-Key': apiKey,
@@ -1151,15 +1201,14 @@ app.get('/api/geocode', async (req, res) => {
     });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
-      return res.status(resp.status).json({ error: data?.error?.message || `지오코딩 오류 (${resp.status})` });
+      return res.status(resp.status).json({ error: data?.error?.message || `Geocoding error (${resp.status})` });
     }
     return res.json(data);
   } catch {
-    return res.status(502).json({ error: 'Google Maps Geocoding API 연결에 실패했습니다.' });
+    return res.status(502).json({ error: 'Failed to reach Google Maps Geocoding API.' });
   }
 });
 
-// Serve production Vite build
 const distDir = path.join(__dirname, 'dist');
 app.use(express.static(distDir));
 app.use((req, res, next) =>

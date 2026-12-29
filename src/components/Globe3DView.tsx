@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Map as GoogleMap2D, AdvancedMarker, InfoWindow, useMapsLibrary } from '@vis.gl/react-google-maps';
-import type { GlobalHub, ResonanceArc, TopicCategory } from '../types';
+import { Map as GoogleMap2D, AdvancedMarker, useMapsLibrary } from '@vis.gl/react-google-maps';
+import type { GlobalHub, Lang, MonotoneTheme, ResonanceArc } from '../types';
 
 export type CameraPreset = 'ORBIT' | 'REGIONAL' | 'CITY_3D';
 
@@ -11,8 +11,9 @@ interface Globe3DViewProps {
   onSelectHub: (hub: GlobalHub) => void;
   mapId: string;
   viewMode: '3D' | '2D';
-  onViewModeFallback: (reason: string) => void;
-  mapStyle3D: 'HYBRID' | 'SATELLITE';
+  monotoneTheme: MonotoneTheme;
+  lang: Lang;
+  onViewModeFallback: () => void;
   showArcs: boolean;
   isOrbiting: boolean;
   cameraCommand: {
@@ -22,13 +23,98 @@ interface Globe3DViewProps {
   };
 }
 
-const CATEGORY_COLORS: Record<TopicCategory, { hex: string; border: string; glow: string; label: string }> = {
-  BREAKING: { hex: '#38bdf8', border: '#e0f2fe', glow: 'rgba(56, 189, 248, 0.42)', label: '뉴스 속보' },
-  SNS: { hex: '#e879f9', border: '#fae8ff', glow: 'rgba(232, 121, 249, 0.45)', label: 'SNS 화제' },
-  TECH: { hex: '#34d399', border: '#d1fae5', glow: 'rgba(52, 211, 153, 0.42)', label: '테크·과학' },
-  ECONOMY: { hex: '#fbbf24', border: '#fef3c7', glow: 'rgba(251, 191, 36, 0.42)', label: '경제·시장' },
-  CULTURE: { hex: '#fb7185', border: '#ffe4e6', glow: 'rgba(251, 113, 133, 0.42)', label: '문화·스포츠' },
-};
+function escapeXml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function truncateText(text: string, maxChars: number): string {
+  const clean = text.trim();
+  if (clean.length <= maxChars) return clean;
+  return `${clean.slice(0, maxChars - 1).trim()}…`;
+}
+
+// Build an ultra-legible, monochrome editorial SVG Trend Card rendered directly on the 3D Globe
+function buildMonotone3DTrendCardSvg(
+  hub: GlobalHub,
+  rank: number,
+  isSelected: boolean,
+  theme: MonotoneTheme,
+  lang: Lang
+): string {
+  const isLight = theme === 'SILVER';
+  const bg = isSelected
+    ? isLight
+      ? '#09090b'
+      : '#fafafa'
+    : isLight
+      ? 'rgba(250,250,250,0.95)'
+      : 'rgba(10,10,13,0.94)';
+  const fgPrimary = isSelected
+    ? isLight
+      ? '#fafafa'
+      : '#09090b'
+    : isLight
+      ? '#09090b'
+      : '#fafafa';
+  const fgMuted = isSelected
+    ? isLight
+      ? '#a1a1aa'
+      : '#52525b'
+    : isLight
+      ? '#52525b'
+      : '#a1a1aa';
+  const border = isSelected
+    ? isLight
+      ? '#09090b'
+      : '#ffffff'
+    : rank <= 5
+      ? isLight
+        ? '#27272a'
+        : '#d4d4d8'
+      : isLight
+        ? '#a1a1aa'
+        : '#52525b';
+
+  const cityLine = escapeXml(truncateText(`${hub.name.toUpperCase()} · ${hub.countryCode}`, 20));
+  const trendLine = escapeXml(truncateText(hub.topTrendTitle || hub.leadHeadline, 27));
+  const tagsRaw = hub.keywords
+    .slice(0, 2)
+    .map((k) => `#${k}`)
+    .join('  ');
+  const countSuffix = lang === 'ko' ? `${hub.counts.total}건` : `${hub.counts.total} live`;
+  const subLine = escapeXml(truncateText(tagsRaw ? `${tagsRaw} · ${countSuffix}` : countSuffix, 30));
+
+  const activeBars = Math.max(1, Math.min(5, Math.round(hub.buzzScore / 20)));
+  const barsSvg = [0, 1, 2, 3, 4]
+    .map((idx) => {
+      const h = 5 + idx * 2;
+      const x = 186 + idx * 4;
+      const y = 21 - h;
+      const barFill = idx < activeBars ? fgPrimary : fgMuted;
+      const barOpacity = idx < activeBars ? '1' : '0.32';
+      return `<rect x="${x}" y="${y}" width="2.6" height="${h}" rx="1" fill="${barFill}" opacity="${barOpacity}" />`;
+    })
+    .join('');
+
+  return `
+    <svg xmlns="http://www.w3.org/2000/svg" width="236" height="82" viewBox="0 0 236 82">
+      <rect x="3" y="3" width="230" height="68" rx="12" fill="${bg}" stroke="${border}" stroke-width="${isSelected || rank <= 3 ? '2' : '1.2'}" />
+      <polygon points="111,71 125,71 118,80" fill="${border}" />
+      <rect x="12" y="10" width="24" height="15" rx="4" fill="${fgPrimary}" />
+      <text x="24" y="21" text-anchor="middle" font-family="Inter, Noto Sans KR, sans-serif" font-size="10" font-weight="800" fill="${bg}">#${rank}</text>
+      <text x="42" y="21.5" font-family="Inter, Noto Sans KR, sans-serif" font-size="10.5" font-weight="700" letter-spacing="0.4" fill="${fgMuted}">${cityLine}</text>
+      ${barsSvg}
+      <text x="223" y="21" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="${fgPrimary}">${hub.buzzScore}</text>
+      <text x="13" y="42" font-family="Inter, Noto Sans KR, sans-serif" font-size="12.5" font-weight="800" fill="${fgPrimary}">${trendLine}</text>
+      <text x="13" y="59" font-family="Inter, Noto Sans KR, sans-serif" font-size="10.5" font-weight="600" fill="${fgMuted}">${subLine}</text>
+    </svg>
+  `.trim();
+}
 
 function createHexagonFootprint(lat: number, lng: number, radiusDeg: number, altitudeMeters: number) {
   const pts: Array<{ lat: number; lng: number; altitude: number }> = [];
@@ -67,7 +153,6 @@ function buildElevatedArcPath(
   return coords;
 }
 
-// Type-safe runtime subset for Maps 3D library constructors
 interface Maps3DRuntimeLibrary {
   Map3DElement: new (options?: Record<string, unknown>) => HTMLElement & {
     center: { lat: number; lng: number; altitude: number };
@@ -99,7 +184,6 @@ interface Maps3DRuntimeLibrary {
   };
   Marker3DInteractiveElement?: new (options?: Record<string, unknown>) => HTMLElement;
   Marker3DElement: new (options?: Record<string, unknown>) => HTMLElement;
-  PopoverElement?: new (options?: Record<string, unknown>) => HTMLElement & { open?: boolean };
   Polygon3DElement?: new (options?: Record<string, unknown>) => HTMLElement;
   Polyline3DElement?: new (options?: Record<string, unknown>) => HTMLElement;
 }
@@ -111,49 +195,49 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
   onSelectHub,
   mapId,
   viewMode,
+  monotoneTheme,
+  lang,
   onViewModeFallback,
-  mapStyle3D,
   showArcs,
   isOrbiting,
   cameraCommand,
 }) => {
   const maps3dLib = useMapsLibrary('maps3d') as unknown as Maps3DRuntimeLibrary | null;
-  const markerLib = useMapsLibrary('marker') as unknown as {
-    PinElement?: new (opts?: Record<string, unknown>) => HTMLElement;
-  } | null;
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const map3dRef = useRef<InstanceType<Maps3DRuntimeLibrary['Map3DElement']> | null>(null);
   const overlayNodesRef = useRef<HTMLElement[]>([]);
-  const [currentRange, setCurrentRange] = useState<number>(16500000);
+  const [currentRange, setCurrentRange] = useState<number>(16800000);
   const [is3DReady, setIs3DReady] = useState(false);
+  const [zoom2D, setZoom2D] = useState<number>(2.5);
 
-  // Check WebGL2 support upfront to avoid CF3 crash in headless / restricted GPU environments
+  // Detect WebGL2 availability upfront (CF3 guardrail)
   useEffect(() => {
     if (viewMode !== '3D') return;
     try {
       const canvas = document.createElement('canvas');
       const gl2 = canvas.getContext('webgl2');
       if (!gl2) {
-        onViewModeFallback('현재 브라우저 환경에서 WebGL2 3D 가속을 사용할 수 없어 2D 인터랙티브 지도로 자동 전환되었습니다.');
+        onViewModeFallback();
       }
     } catch {
-      onViewModeFallback('WebGL2 초기화 중 제한이 감지되어 2D 지도로 전환되었습니다.');
+      onViewModeFallback();
     }
   }, [viewMode, onViewModeFallback]);
 
-  // Mount Map3DElement inside container when in 3D mode
+  // Mount Map3DElement inside monotone-filtered container
   useEffect(() => {
     if (viewMode !== '3D' || !maps3dLib || !containerRef.current) return;
 
     let mapEl: InstanceType<Maps3DRuntimeLibrary['Map3DElement']> | null = null;
     try {
       mapEl = new maps3dLib.Map3DElement({
-        center: { lat: 24.0, lng: 126.5, altitude: 0 },
-        range: 16500000,
-        tilt: 22,
+        center: { lat: 24.0, lng: 15.0, altitude: 0 },
+        range: 16800000,
+        tilt: 20,
         heading: 0,
-        mode: mapStyle3D,
+        mode: 'SATELLITE',
+        defaultLabelsDisabled: true,
       });
       mapEl.setAttribute('internal-usage-attribution-ids', 'gmp_git_agentskills_v1');
       mapEl.style.width = '100%';
@@ -181,19 +265,12 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
         setIs3DReady(false);
       };
     } catch {
-      onViewModeFallback('3D 지구본 렌더러 초기화에 실패하여 2D 지도로 전환합니다.');
+      onViewModeFallback();
       return undefined;
     }
-  }, [viewMode, maps3dLib]);
+  }, [viewMode, maps3dLib, onViewModeFallback]);
 
-  // Sync 3D map mode (HYBRID / SATELLITE)
-  useEffect(() => {
-    if (map3dRef.current) {
-      map3dRef.current.mode = mapStyle3D;
-    }
-  }, [mapStyle3D]);
-
-  // Execute smooth 3D camera flights on command or hub selection
+  // Camera Flight Controller
   useEffect(() => {
     const mapEl = map3dRef.current;
     if (viewMode !== '3D' || !is3DReady || !mapEl || cameraCommand.seq === 0) return;
@@ -201,57 +278,54 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
     try {
       mapEl.stopCameraAnimation?.();
     } catch {
-      // ignore if no animation active
+      // ignore
     }
 
-    const target = cameraCommand.target ?? selectedHub?.position ?? { lat: 24.0, lng: 126.5 };
+    const target = cameraCommand.target ?? selectedHub?.position ?? { lat: 24.0, lng: 15.0 };
 
-    if (cameraCommand.preset === 'ORBIT') {
-      const endCam = {
+    const presets = {
+      ORBIT: {
         center: { lat: target.lat, lng: target.lng, altitude: 0 },
-        range: 16500000,
-        tilt: 22,
+        range: 16800000,
+        tilt: 20,
         heading: 0,
-      };
-      if (typeof mapEl.flyCameraTo === 'function') {
-        mapEl.flyCameraTo({ endCamera: endCam, durationMillis: 2000 });
-      } else {
-        mapEl.center = endCam.center;
-        mapEl.range = endCam.range;
-        mapEl.tilt = endCam.tilt;
-      }
-    } else if (cameraCommand.preset === 'REGIONAL') {
-      const endCam = {
+        duration: 1800,
+      },
+      REGIONAL: {
         center: { lat: target.lat, lng: target.lng, altitude: 0 },
-        range: 2400000,
-        tilt: 42,
-        heading: 8,
-      };
-      if (typeof mapEl.flyCameraTo === 'function') {
-        mapEl.flyCameraTo({ endCamera: endCam, durationMillis: 1900 });
-      } else {
-        mapEl.center = endCam.center;
-        mapEl.range = endCam.range;
-        mapEl.tilt = endCam.tilt;
-      }
-    } else if (cameraCommand.preset === 'CITY_3D') {
-      const endCam = {
+        range: 3400000,
+        tilt: 38,
+        heading: 6,
+        duration: 1700,
+      },
+      CITY_3D: {
         center: { lat: target.lat, lng: target.lng, altitude: 45 },
-        range: 2800,
-        tilt: 66,
+        range: 2600,
+        tilt: 65,
         heading: 24,
-      };
-      if (typeof mapEl.flyCameraTo === 'function') {
-        mapEl.flyCameraTo({ endCamera: endCam, durationMillis: 2400 });
-      } else {
-        mapEl.center = endCam.center;
-        mapEl.range = endCam.range;
-        mapEl.tilt = endCam.tilt;
-      }
+        duration: 2200,
+      },
+    };
+
+    const p = presets[cameraCommand.preset];
+    if (typeof mapEl.flyCameraTo === 'function') {
+      mapEl.flyCameraTo({
+        endCamera: {
+          center: p.center,
+          range: p.range,
+          tilt: p.tilt,
+          heading: p.heading,
+        },
+        durationMillis: p.duration,
+      });
+    } else {
+      mapEl.center = p.center;
+      mapEl.range = p.range;
+      mapEl.tilt = p.tilt;
     }
   }, [cameraCommand, viewMode, is3DReady]);
 
-  // Continuous 360-degree orbital rotation toggle
+  // 360 Orbital Rotation
   useEffect(() => {
     const mapEl = map3dRef.current;
     if (viewMode !== '3D' || !is3DReady || !mapEl) return;
@@ -265,27 +339,22 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
       return;
     }
 
-    const c = mapEl.center || { lat: 22, lng: 126.5, altitude: 0 };
-    const lat = typeof c.lat === 'number' ? c.lat : 22;
-    const lng = typeof c.lng === 'number' ? c.lng : 126.5;
-    const range = typeof mapEl.range === 'number' ? mapEl.range : 15500000;
-    const tilt = typeof mapEl.tilt === 'number' ? Math.max(25, mapEl.tilt) : 45;
-
+    const c = mapEl.center || { lat: 22, lng: 15, altitude: 0 };
     if (typeof mapEl.flyCameraAround === 'function') {
       mapEl.flyCameraAround({
         camera: {
-          center: { lat, lng, altitude: 0 },
-          range,
-          tilt,
+          center: { lat: c.lat ?? 22, lng: c.lng ?? 15, altitude: 0 },
+          range: mapEl.range || 16000000,
+          tilt: Math.max(24, mapEl.tilt || 36),
           heading: mapEl.heading || 0,
         },
-        durationMillis: 75000,
+        durationMillis: 80000,
         rounds: 1,
       });
     }
   }, [isOrbiting, viewMode, is3DReady]);
 
-  // Render interactive 3D Markers, 3D Popover, extruded 3D topic pulse pillars, and geodesic 3D signal arcs
+  // Render On-Map 3D SVG Trend Cards, Monochrome Pulse Towers & Resonance Arcs
   useEffect(() => {
     const mapEl = map3dRef.current;
     if (viewMode !== '3D' || !is3DReady || !mapEl || !maps3dLib) return;
@@ -294,20 +363,19 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
     overlayNodesRef.current = [];
 
     const isCloseCityZoom = currentRange < 120000;
-    const isMidRegionalZoom = currentRange >= 120000 && currentRange < 3500000;
+    const isMidRegionalZoom = currentRange >= 120000 && currentRange < 4000000;
 
-    // 1. Render 3D Geodesic Resonance Arcs between cities sharing hot global topics
+    // 1. Monochrome Geodesic Resonance Arcs
     if (showArcs && !isCloseCityZoom && maps3dLib.Polyline3DElement) {
       for (const arc of arcs) {
         try {
-          const theme = CATEGORY_COLORS[arc.category] || CATEGORY_COLORS.BREAKING;
-          const peakAlt = isMidRegionalZoom ? 220000 : 780000;
+          const peakAlt = isMidRegionalZoom ? 220000 : 760000;
           const arcLine = new maps3dLib.Polyline3DElement({
             coordinates: buildElevatedArcPath(arc.from, arc.to, peakAlt),
-            strokeColor: theme.hex,
-            outerColor: '#ffffff',
-            strokeWidth: 3,
-            outerWidth: 0.25,
+            strokeColor: monotoneTheme === 'SILVER' ? '#27272a' : '#e4e4e7',
+            outerColor: monotoneTheme === 'SILVER' ? '#ffffff' : '#52525b',
+            strokeWidth: 2.2,
+            outerWidth: 0.3,
             altitudeMode: 'RELATIVE_TO_GROUND',
             geodesic: false,
             drawsOccludedSegments: false,
@@ -315,72 +383,50 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
           mapEl.appendChild(arcLine);
           overlayNodesRef.current.push(arcLine);
         } catch {
-          // skip unsupported polyline options silently
+          // ignore
         }
       }
     }
 
-    // 2. Render Interactive 3D Markers + Extruded 3D Buzz Pillars for each Country/City Hub
+    // 2. Direct On-Map 3D Trend Card Markers + Monochrome Pulse Columns
     const MarkerCtor = maps3dLib.Marker3DInteractiveElement || maps3dLib.Marker3DElement;
 
-    for (const hub of hubs) {
+    hubs.forEach((hub, index) => {
+      const rank = hub.rank ?? index + 1;
       const isSelected = selectedHub?.id === hub.id;
-      const theme = CATEGORY_COLORS[hub.dominantCategory] || CATEGORY_COLORS.BREAKING;
-      const topKeyword = hub.keywords[0] ? `#${hub.keywords[0]}` : theme.label;
 
       const markerAltitude = isCloseCityZoom
-        ? Math.round(140 + hub.buzzScore * 2.6)
+        ? Math.round(130 + hub.buzzScore * 2.2)
         : isMidRegionalZoom
-          ? Math.round(28000 + hub.buzzScore * 1100)
-          : Math.round(140000 + hub.buzzScore * 5200);
+          ? Math.round(25000 + hub.buzzScore * 950)
+          : Math.round(130000 + hub.buzzScore * 4500);
 
-      // Extruded 3D hexagonal buzz column visible from space & regional views
       if (!isCloseCityZoom && maps3dLib.Polygon3DElement) {
         try {
-          const hexRadius = isMidRegionalZoom ? 0.16 : 0.68;
+          const hexRadius = isMidRegionalZoom ? 0.15 : 0.62;
           const column = new maps3dLib.Polygon3DElement({
             outerCoordinates: createHexagonFootprint(
               hub.position.lat,
               hub.position.lng,
               hexRadius,
-              Math.round(markerAltitude * 0.72)
+              Math.round(markerAltitude * 0.68)
             ),
-            fillColor: theme.glow,
-            strokeColor: isSelected ? '#ffffff' : theme.hex,
-            strokeWidth: isSelected ? 3 : 1.5,
+            fillColor: isSelected
+              ? 'rgba(255, 255, 255, 0.38)'
+              : 'rgba(228, 228, 231, 0.16)',
+            strokeColor: isSelected ? '#ffffff' : '#a1a1aa',
+            strokeWidth: isSelected ? 2.5 : 1.2,
             altitudeMode: 'RELATIVE_TO_GROUND',
             extruded: true,
           });
           mapEl.appendChild(column);
           overlayNodesRef.current.push(column);
         } catch {
-          // skip if polygon 3d options differ
+          // ignore
         }
       }
 
-      // Optional 3D Popover for the selected city marker
-      let popoverEl: (HTMLElement & { open?: boolean }) | null = null;
-      if (isSelected && maps3dLib.PopoverElement) {
-        try {
-          popoverEl = new maps3dLib.PopoverElement({ open: true });
-          const card = document.createElement('div');
-          card.style.cssText =
-            'padding:10px 12px;max-width:250px;background:#091224;color:#f8fafc;border-radius:10px;font-family:Noto Sans KR,sans-serif;line-height:1.4;';
-          const header = document.createElement('div');
-          header.style.cssText = 'font-size:12px;font-weight:700;color:#38bdf8;margin-bottom:4px;';
-          header.textContent = `${hub.name} (${hub.countryName}) · 화제성 ${hub.buzzScore}`;
-          const body = document.createElement('div');
-          body.style.cssText = 'font-size:12px;color:#e2e8f0;';
-          body.textContent = hub.leadHeadline;
-          card.appendChild(header);
-          card.appendChild(body);
-          popoverEl.appendChild(card);
-        } catch {
-          popoverEl = null;
-        }
-      }
-
-      const markerOptions: Record<string, unknown> = {
+      const markerEl = new MarkerCtor({
         position: {
           lat: hub.position.lat,
           lng: hub.position.lng,
@@ -388,111 +434,120 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
         },
         altitudeMode: 'RELATIVE_TO_GROUND',
         extruded: true,
-        label: `${hub.name} · ${topKeyword}`,
-        title: `${hub.name} (${hub.countryName}) — ${hub.leadHeadline}`,
-        collisionBehavior: isSelected || hub.buzzScore >= 80 ? 'REQUIRED' : 'REQUIRED_AND_HIDES_OPTIONAL',
-      };
-      if (popoverEl) {
-        markerOptions.gmpPopoverTargetElement = popoverEl;
+        title: `#${rank} ${hub.name}: ${hub.topTrendTitle}`,
+        collisionBehavior: isSelected || rank <= 10 ? 'REQUIRED' : 'REQUIRED_AND_HIDES_OPTIONAL',
+      });
+
+      // Attach custom SVG Trend Callout Card directly onto the 3D marker
+      try {
+        const template = document.createElement('template');
+        template.innerHTML = buildMonotone3DTrendCardSvg(hub, rank, isSelected, monotoneTheme, lang);
+        markerEl.appendChild(template);
+      } catch {
+        // fallback if template rejected
       }
 
-      const markerEl = new MarkerCtor(markerOptions);
-
-      // Customize 3D Pin appearance with category color and buzz score glyph
-      if (markerLib?.PinElement) {
-        try {
-          const pin = new markerLib.PinElement({
-            background: isSelected ? '#ffffff' : theme.hex,
-            borderColor: isSelected ? theme.hex : theme.border,
-            glyphColor: '#040814',
-            glyphText: String(hub.buzzScore),
-            scale: isSelected ? 1.32 : 1.05,
-          });
-          markerEl.appendChild(pin);
-        } catch {
-          // default 3D pin fallback
-        }
-      }
-
-      const handleMarkerClick = () => {
+      markerEl.addEventListener('gmp-click', () => {
         onSelectHub(hub);
-      };
-      markerEl.addEventListener('gmp-click', handleMarkerClick);
+      });
 
       mapEl.appendChild(markerEl);
       overlayNodesRef.current.push(markerEl);
-
-      if (popoverEl) {
-        mapEl.appendChild(popoverEl);
-        overlayNodesRef.current.push(popoverEl);
-      }
-    }
-  }, [hubs, arcs, selectedHub, showArcs, viewMode, is3DReady, maps3dLib, markerLib, currentRange < 120000, currentRange < 3500000]);
+    });
+  }, [
+    hubs,
+    arcs,
+    selectedHub,
+    showArcs,
+    viewMode,
+    monotoneTheme,
+    lang,
+    is3DReady,
+    maps3dLib,
+    currentRange < 120000,
+    currentRange < 4000000,
+  ]);
 
   if (viewMode === '2D') {
+    const WORLD_OFFSET_PX: Record<string, [number, number]> =
+      zoom2D < 4.5
+        ? {
+            'ca-toronto': [-52, -34],
+            'us-newyork': [48, 12],
+            'us-sf': [-38, 0],
+            'gb-london': [-68, -42],
+            'fr-paris': [-66, 14],
+            'de-berlin': [68, -36],
+            'es-madrid': [-60, 56],
+            'tr-istanbul': [62, 14],
+            'ae-dubai': [52, 26],
+            'kr-seoul': [-56, -32],
+            'jp-tokyo': [66, -12],
+            'tw-taipei': [-32, 30],
+            'sg-singapore': [-16, 28],
+          }
+        : {};
+
     return (
-      <div className="map-stage">
+      <div className={`map-stage monotone-2d-stage theme-${monotoneTheme.toLowerCase()}`}>
         <GoogleMap2D
-          defaultCenter={selectedHub?.position ?? { lat: 25, lng: 126.5 }}
-          defaultZoom={3}
+          defaultCenter={selectedHub?.position ?? { lat: 22, lng: 14 }}
+          defaultZoom={2.5}
           mapId={mapId}
-          colorScheme="DARK"
+          colorScheme={monotoneTheme === 'SILVER' ? 'LIGHT' : 'DARK'}
           gestureHandling="greedy"
-          disableDefaultUI={false}
+          disableDefaultUI={true}
+          onCameraChanged={(ev) => setZoom2D(ev.detail.zoom)}
           internalUsageAttributionIds={['gmp_git_agentskills_v1']}
           style={{ width: '100%', height: '100%' }}
         >
-          {hubs.map((hub) => {
-            const theme = CATEGORY_COLORS[hub.dominantCategory] || CATEGORY_COLORS.BREAKING;
+          {hubs.map((hub, idx) => {
+            const rank = hub.rank ?? idx + 1;
             const isSelected = selectedHub?.id === hub.id;
+            const [dx, dy] = WORLD_OFFSET_PX[hub.id] ?? [0, 0];
             return (
               <AdvancedMarker
                 key={hub.id}
                 position={hub.position}
-                title={`${hub.name} — ${hub.leadHeadline}`}
+                zIndex={isSelected ? 100 : 50 - idx}
                 onClick={() => onSelectHub(hub)}
               >
                 <div
-                  className={`marker-2d-pill ${isSelected ? 'selected' : ''}`}
-                  style={{
-                    borderColor: theme.hex,
-                    boxShadow: `0 0 18px ${theme.glow}`,
-                  }}
+                  className={`onmap-trend-card ${isSelected ? 'selected' : ''} ${rank <= 4 ? 'top-tier' : ''}`}
+                  style={dx || dy ? { transform: `translate(${dx}px, ${dy}px)` } : undefined}
                 >
-                  <span className="marker-2d-score" style={{ background: theme.hex }}>
-                    {hub.buzzScore}
-                  </span>
-                  <span className="marker-2d-city">{hub.name}</span>
-                  {hub.keywords[0] && <span className="marker-2d-tag">#{hub.keywords[0]}</span>}
+                  <div className="onmap-card-head">
+                    <span className="onmap-rank">#{rank}</span>
+                    <span className="onmap-city">{hub.name}</span>
+                    <span className="onmap-cc">{hub.countryCode}</span>
+                    <span className="onmap-score">{hub.buzzScore}</span>
+                  </div>
+                  <div className="onmap-trend-headline">{hub.topTrendTitle || hub.leadHeadline}</div>
+                  {hub.keywords.length > 0 && (
+                    <div className="onmap-tags-row">
+                      {hub.keywords.slice(0, 2).map((kw) => (
+                        <span key={kw} className="onmap-tag">
+                          #{kw}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </AdvancedMarker>
             );
           })}
-
-          {selectedHub && (
-            <InfoWindow position={selectedHub.position} onCloseClick={() => {}}>
-              <div style={{ color: '#0f172a', maxWidth: 240, padding: '2px 4px' }}>
-                <strong style={{ fontSize: 13 }}>
-                  {selectedHub.name} ({selectedHub.countryName})
-                </strong>
-                <p style={{ margin: '4px 0 0', fontSize: 12, lineHeight: 1.4 }}>
-                  {selectedHub.leadHeadline}
-                </p>
-              </div>
-            </InfoWindow>
-          )}
         </GoogleMap2D>
       </div>
     );
   }
 
   return (
-    <div className="map-stage">
+    <div className={`map-stage monotone-3d-stage theme-${monotoneTheme.toLowerCase()}`}>
       <div ref={containerRef} className="gmp-3d-host" />
       {!is3DReady && (
         <div className="globe-loading-overlay">
           <div className="pulse-ring" />
-          <span>3D 지구본 지형 및 실시간 글로벌 토픽 레이어 동기화 중…</span>
+          <span>{lang === 'ko' ? '모노톤 3D 지구본 초기화 중…' : 'Initializing Monotone 3D Globe…'}</span>
         </div>
       )}
     </div>

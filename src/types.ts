@@ -1,3 +1,7 @@
+export type Lang = 'en' | 'ko';
+
+export type MonotoneTheme = 'DARK' | 'SILVER';
+
 export type TopicSourceType = 'NEWS' | 'SNS' | 'TREND';
 
 export type TopicCategory = 'BREAKING' | 'TECH' | 'ECONOMY' | 'CULTURE' | 'SNS';
@@ -28,6 +32,7 @@ export interface WeatherSnapshot {
 
 export interface GlobalHub {
   id: string;
+  rank?: number;
   placeId: string;
   name: string;
   countryName: string;
@@ -48,6 +53,7 @@ export interface GlobalHub {
   buzzScore: number;
   dominantCategory: TopicCategory;
   leadHeadline: string;
+  topTrendTitle: string;
   keywords: string[];
   counts: {
     news: number;
@@ -57,8 +63,7 @@ export interface GlobalHub {
   };
   previewTopics: TopicItem[];
   weather?: WeatherSnapshot | null;
-  newsKo?: TopicItem[];
-  newsLocal?: TopicItem[];
+  news?: TopicItem[];
   sns?: TopicItem[];
   trends?: TopicItem[];
 }
@@ -81,24 +86,13 @@ export interface GlobalSnsTag {
   uses: number;
 }
 
-export interface TickerItem {
-  id: string;
-  hubId: string;
-  cityName: string;
-  countryName: string;
-  title: string;
-  sourceType: TopicSourceType;
-  platform: string;
-  publishedAt: string;
-  url: string;
-}
-
 export interface PulseResponse {
+  version: string;
+  lang: Lang;
   updatedAt: string;
   hubs: GlobalHub[];
   arcs: ResonanceArc[];
   globalSnsTags: GlobalSnsTag[];
-  ticker: TickerItem[];
   mapsError?: string | null;
 }
 
@@ -107,4 +101,18 @@ export interface AutocompletePrediction {
   mainText: string;
   secondaryText: string;
   fullText: string;
+}
+
+export interface ReleaseEntry {
+  version: string;
+  date: string;
+  tag: string;
+  highlightsEn: string[];
+  highlightsKo: string[];
+}
+
+export interface VersionInfoResponse {
+  name: string;
+  version: string;
+  releases: ReleaseEntry[];
 }

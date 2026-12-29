@@ -1,21 +1,22 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Building2,
+  Clock,
+  CloudSun,
   ExternalLink,
-  Flame,
   Globe2,
   MessageSquare,
   Newspaper,
-  TrendingUp,
-  Clock,
-  CloudSun,
-  Building2,
-  X,
   RefreshCw,
+  TrendingUp,
+  X,
 } from 'lucide-react';
-import type { GlobalHub, TopicItem } from '../types';
+import { formatRelativeTime, UI_COPY } from '../i18n';
+import type { GlobalHub, Lang, TopicItem } from '../types';
 
-interface TopicDetailDrawerProps {
+interface MapTrendPopoverProps {
   hub: GlobalHub | null;
+  lang: Lang;
   loadingDetail: boolean;
   onClose: () => void;
   onZoomToCity3D: (hub: GlobalHub) => void;
@@ -24,21 +25,10 @@ interface TopicDetailDrawerProps {
 
 type DetailTab = 'ALL' | 'NEWS' | 'SNS' | 'TREND';
 
-export function formatRelativeTimeKo(iso: string): string {
-  const diffMs = Date.now() - Date.parse(iso);
-  if (!Number.isFinite(diffMs) || diffMs < 60_000) return '방금 전';
-  const mins = Math.floor(diffMs / 60_000);
-  if (mins < 60) return `${mins}분 전`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}시간 전`;
-  const days = Math.floor(hours / 24);
-  return `${days}일 전`;
-}
-
-function formatLocalClock(timeZoneId?: string | null): string | null {
+function formatLocalClock(timeZoneId: string | null | undefined, lang: Lang): string | null {
   if (!timeZoneId) return null;
   try {
-    return new Intl.DateTimeFormat('ko-KR', {
+    return new Intl.DateTimeFormat(lang === 'ko' ? 'ko-KR' : 'en-US', {
       timeZone: timeZoneId,
       hour: '2-digit',
       minute: '2-digit',
@@ -49,192 +39,203 @@ function formatLocalClock(timeZoneId?: string | null): string | null {
   }
 }
 
-export const TopicDetailDrawer: React.FC<TopicDetailDrawerProps> = ({
+export const MapTrendPopover: React.FC<MapTrendPopoverProps> = ({
   hub,
+  lang,
   loadingDetail,
   onClose,
   onZoomToCity3D,
   onRefreshHub,
 }) => {
+  const copy = UI_COPY[lang];
   const [activeTab, setActiveTab] = useState<DetailTab>('ALL');
+
+  useEffect(() => {
+    if (!hub) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [hub, onClose]);
 
   const items: TopicItem[] = useMemo(() => {
     if (!hub) return [];
-    const newsKo = hub.newsKo ?? [];
-    const newsLocal = hub.newsLocal ?? [];
+    const news = hub.news ?? [];
     const sns = hub.sns ?? [];
     const trends = hub.trends ?? [];
 
-    if (newsKo.length === 0 && newsLocal.length === 0 && sns.length === 0 && trends.length === 0) {
+    if (news.length === 0 && sns.length === 0 && trends.length === 0) {
       return hub.previewTopics ?? [];
     }
 
-    if (activeTab === 'NEWS') return [...newsKo, ...newsLocal];
+    if (activeTab === 'NEWS') return news;
     if (activeTab === 'SNS') return sns;
     if (activeTab === 'TREND') return trends;
 
-    return [...trends.slice(0, 3), ...newsKo, ...sns, ...newsLocal].sort(
+    return [...trends.slice(0, 3), ...news, ...sns].sort(
       (a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt)
     );
   }, [hub, activeTab]);
 
   if (!hub) return null;
 
-  const localTime = formatLocalClock(hub.weather?.timeZoneId);
+  const localTime = formatLocalClock(hub.weather?.timeZoneId, lang);
 
   return (
-    <aside className="detail-drawer" aria-label={`${hub.name} 실시간 토픽 브리핑`}>
-      <div className="drawer-header">
-        <div>
-          <div className="drawer-country-row">
-            <span className="country-pill">{hub.countryName}</span>
-            <span className="coords-mono">
-              {hub.position.lat.toFixed(3)}°, {hub.position.lng.toFixed(3)}°
+    <div className="popover-backdrop" onClick={onClose}>
+      <section
+        className="inmap-trend-popover"
+        onClick={(e) => e.stopPropagation()}
+        aria-label={`${hub.name} live trends`}
+      >
+        <div className="popover-head">
+          <div>
+            <div className="popover-eyebrow">
+              {hub.rank && <span className="popover-rank">#{hub.rank}</span>}
+              <span className="popover-country">{hub.countryName}</span>
+              <span className="popover-coords">
+                {hub.position.lat.toFixed(2)}°, {hub.position.lng.toFixed(2)}°
+              </span>
+            </div>
+            <h2 className="popover-city">{hub.name}</h2>
+          </div>
+
+          <div className="popover-head-right">
+            <div className="popover-score-pill">
+              <span>{copy.modalPulse}</span>
+              <strong>{hub.buzzScore}</strong>
+            </div>
+            <button type="button" className="popover-close-btn" onClick={onClose} aria-label="Close">
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+
+        <div className="popover-toolbar">
+          {localTime && (
+            <span className="popover-meta-chip">
+              <Clock size={12} />
+              {copy.modalLocalTime} {localTime}
             </span>
-          </div>
-          <h2 className="drawer-city-title">{hub.name}</h2>
-          {hub.formattedAddress && <p className="drawer-address">{hub.formattedAddress}</p>}
-        </div>
-
-        <button type="button" className="icon-close-btn" onClick={onClose} aria-label="브리핑 패널 닫기">
-          <X size={18} />
-        </button>
-      </div>
-
-      <div className="drawer-meta-strip">
-        <div className="buzz-meter-chip">
-          <Flame size={14} className="flame-icon" />
-          <span>화제성 지수</span>
-          <strong>{hub.buzzScore}</strong>
-        </div>
-
-        {localTime && (
-          <div className="env-chip">
-            <Clock size={13} />
-            <span>현지 {localTime}</span>
-          </div>
-        )}
-
-        {hub.weather && hub.weather.temperatureC !== null && (
-          <div className="env-chip">
-            <CloudSun size={13} />
-            <span>
+          )}
+          {hub.weather && hub.weather.temperatureC !== null && (
+            <span className="popover-meta-chip">
+              <CloudSun size={12} />
               {hub.weather.temperatureC}°C {hub.weather.conditionText}
             </span>
+          )}
+
+          <div className="popover-actions">
+            <button type="button" className="popover-btn primary" onClick={() => onZoomToCity3D(hub)}>
+              <Building2 size={13} />
+              <span>{copy.modalFly3D}</span>
+            </button>
+            <button
+              type="button"
+              className="popover-btn"
+              onClick={() => onRefreshHub(hub)}
+              disabled={loadingDetail}
+              title={copy.refresh}
+            >
+              <RefreshCw size={13} className={loadingDetail ? 'spin-icon' : ''} />
+            </button>
+            {hub.googleMapsUri && (
+              <a
+                href={hub.googleMapsUri}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="popover-btn"
+                title={copy.modalOpenMaps}
+              >
+                <Globe2 size={13} />
+              </a>
+            )}
+          </div>
+        </div>
+
+        {hub.keywords.length > 0 && (
+          <div className="popover-keywords">
+            {hub.keywords.map((kw) => (
+              <span key={kw} className="mono-tag">
+                #{kw}
+              </span>
+            ))}
           </div>
         )}
-      </div>
 
-      <div className="drawer-action-row">
-        <button type="button" className="action-btn primary" onClick={() => onZoomToCity3D(hub)}>
-          <Building2 size={14} />
-          <span>3D 도시 스카이라인 밀착 뷰</span>
-        </button>
-        <button
-          type="button"
-          className="action-btn"
-          onClick={() => onRefreshHub(hub)}
-          disabled={loadingDetail}
-          title="이 지역 실시간 피드 새로고침"
-        >
-          <RefreshCw size={14} className={loadingDetail ? 'spin-icon' : ''} />
-        </button>
-        {hub.googleMapsUri && (
-          <a
-            href={hub.googleMapsUri}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="action-btn"
-            title="Google 지도에서 위치 열기"
+        <div className="popover-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'ALL'}
+            className={`popover-tab ${activeTab === 'ALL' ? 'active' : ''}`}
+            onClick={() => setActiveTab('ALL')}
           >
-            <Globe2 size={14} />
-          </a>
-        )}
-      </div>
+            {copy.tabAll}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'NEWS'}
+            className={`popover-tab ${activeTab === 'NEWS' ? 'active' : ''}`}
+            onClick={() => setActiveTab('NEWS')}
+          >
+            <Newspaper size={12} />
+            {copy.tabNews} ({hub.news?.length ?? hub.counts.news})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'SNS'}
+            className={`popover-tab ${activeTab === 'SNS' ? 'active' : ''}`}
+            onClick={() => setActiveTab('SNS')}
+          >
+            <MessageSquare size={12} />
+            {copy.tabSns} ({hub.sns?.length ?? hub.counts.sns})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'TREND'}
+            className={`popover-tab ${activeTab === 'TREND' ? 'active' : ''}`}
+            onClick={() => setActiveTab('TREND')}
+          >
+            <TrendingUp size={12} />
+            {copy.tabTrends} ({hub.trends?.length ?? hub.counts.trends})
+          </button>
+        </div>
 
-      {hub.keywords.length > 0 && (
-        <div className="keyword-cloud">
-          {hub.keywords.map((kw) => (
-            <span key={kw} className="keyword-tag">
-              #{kw}
-            </span>
+        <div className="popover-feed">
+          {loadingDetail && items.length <= 5 && (
+            <div className="popover-hint">{copy.loadingDeep}</div>
+          )}
+
+          {items.length === 0 && !loadingDetail && (
+            <div className="popover-hint">{copy.emptyTab}</div>
+          )}
+
+          {items.map((item) => (
+            <a
+              key={item.id}
+              href={item.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="popover-item"
+            >
+              <div className="popover-item-top">
+                <span className="popover-source-tag">{item.platform}</span>
+                <span className="popover-age">{formatRelativeTime(item.publishedAt, lang)}</span>
+              </div>
+              <div className="popover-item-title">{item.title}</div>
+              <div className="popover-item-foot">
+                <span>{item.publisher}</span>
+                <ExternalLink size={11} />
+              </div>
+            </a>
           ))}
         </div>
-      )}
-
-      <div className="drawer-tabs" role="tablist">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'ALL'}
-          className={`drawer-tab ${activeTab === 'ALL' ? 'active' : ''}`}
-          onClick={() => setActiveTab('ALL')}
-        >
-          종합
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'NEWS'}
-          className={`drawer-tab ${activeTab === 'NEWS' ? 'active' : ''}`}
-          onClick={() => setActiveTab('NEWS')}
-        >
-          <Newspaper size={13} />
-          뉴스 ({(hub.newsKo?.length ?? 0) + (hub.newsLocal?.length ?? 0) || hub.counts.news})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'SNS'}
-          className={`drawer-tab ${activeTab === 'SNS' ? 'active' : ''}`}
-          onClick={() => setActiveTab('SNS')}
-        >
-          <MessageSquare size={13} />
-          SNS·커뮤니티 ({hub.sns?.length ?? hub.counts.sns})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'TREND'}
-          className={`drawer-tab ${activeTab === 'TREND' ? 'active' : ''}`}
-          onClick={() => setActiveTab('TREND')}
-        >
-          <TrendingUp size={13} />
-          급상승 ({hub.trends?.length ?? hub.counts.trends})
-        </button>
-      </div>
-
-      <div className="drawer-feed-list">
-        {loadingDetail && items.length <= 6 && (
-          <div className="feed-loading-hint">실시간 뉴스·SNS·급상승 검색어 심층 데이터를 불러오는 중…</div>
-        )}
-
-        {items.length === 0 && !loadingDetail && (
-          <div className="empty-feed-box">현재 선택한 탭에 표시할 최신 항목이 없습니다.</div>
-        )}
-
-        {items.map((item) => (
-          <a
-            key={item.id}
-            href={item.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={`topic-card source-${item.sourceType.toLowerCase()}`}
-          >
-            <div className="topic-card-top">
-              <span className={`source-badge badge-${item.sourceType.toLowerCase()}`}>
-                {item.platform}
-              </span>
-              <span className="topic-time">{formatRelativeTimeKo(item.publishedAt)}</span>
-            </div>
-            <h3 className="topic-card-title">{item.title}</h3>
-            <div className="topic-card-footer">
-              <span className="topic-publisher">{item.publisher}</span>
-              <ExternalLink size={12} className="ext-icon" />
-            </div>
-          </a>
-        ))}
-      </div>
-    </aside>
+      </section>
+    </div>
   );
 };
