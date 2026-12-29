@@ -1,0 +1,28 @@
+# Dependencies & build output
+node_modules/
+dist/
+
+# Secrets & local environment
+.env
+.env.*
+
+# Logs & OS files
+*.log
+.DS_Store
+
+# Container home dotfiles & caches (workspace is /home/antigravity)
+.android/
+.bash_history
+.bash_logout
+.bashrc
+.bun/
+.cache/
+.config/
+.gemini/
+.gradle/
+.local/
+.npm/
+.pki/
+.profile
+.ssh/
+.viminfo
