@@ -13,15 +13,22 @@ try {
 
 const API = 'https://api.vercel.com';
 const PROJECT_NAME = process.env.VERCEL_PROJECT_NAME || 'global-topic-pulse-3d';
-const VERCEL_TOKEN = process.env.VERCEL_TOKEN;
+const VERCEL_TOKEN = process.env.VERCEL_DEPLOY_TOKEN || process.env.VERCEL_TOKEN;
 
 if (!VERCEL_TOKEN) {
-  console.error('Error: VERCEL_TOKEN environment variable is required.');
+  console.error('Error: VERCEL_TOKEN (or VERCEL_DEPLOY_TOKEN) environment variable is required.');
   process.exit(1);
 }
 
-async function vercelApi(endpoint, { method = 'GET', body } = {}) {
-  const resp = await fetch(`${API}${endpoint}`, {
+let resolvedTeamId = process.env.VERCEL_TEAM_ID || '';
+
+async function vercelApi(endpoint, { method = 'GET', body, includeTeam = true } = {}) {
+  let url = `${API}${endpoint}`;
+  if (includeTeam && resolvedTeamId) {
+    const sep = url.includes('?') ? '&' : '?';
+    url += `${sep}teamId=${encodeURIComponent(resolvedTeamId)}`;
+  }
+  const resp = await fetch(url, {
     method,
     headers: {
       Authorization: `Bearer ${VERCEL_TOKEN}`,
@@ -82,10 +89,54 @@ function collectDeploymentFiles() {
   return collected;
 }
 
+async function resolveTeamContext() {
+  if (resolvedTeamId) {
+    console.log(`Using configured Vercel teamId: ${resolvedTeamId}`);
+    return;
+  }
+
+  const teamsResp = await vercelApi('/v2/teams?limit=10', { includeTeam: false });
+  if (teamsResp.ok && Array.isArray(teamsResp.data?.teams) && teamsResp.data.teams.length > 0) {
+    const preferred =
+      teamsResp.data.teams.find((t) => t.slug === 'knoxxrs-projects') || teamsResp.data.teams[0];
+    if (preferred?.id) {
+      resolvedTeamId = preferred.id;
+      console.log(`Detected Vercel teamId via /v2/teams: ${resolvedTeamId} (${preferred.slug || preferred.name || 'team'})`);
+      return;
+    }
+  }
+
+  const projResp = await vercelApi('/v9/projects?limit=5', { includeTeam: false });
+  if (projResp.ok && Array.isArray(projResp.data?.projects)) {
+    const teamProj = projResp.data.projects.find(
+      (p) => typeof p?.accountId === 'string' && p.accountId.startsWith('team_')
+    );
+    if (teamProj?.accountId) {
+      resolvedTeamId = teamProj.accountId;
+      console.log(`Detected Vercel teamId via /v9/projects: ${resolvedTeamId}`);
+      return;
+    }
+  }
+
+  console.log('No Vercel teamId detected; proceeding with personal account scope.');
+}
+
+async function ensurePublicAccess(projectName) {
+  try {
+    await vercelApi(`/v9/projects/${encodeURIComponent(projectName)}`, {
+      method: 'PATCH',
+      body: { ssoProtection: null },
+    });
+  } catch {
+    // Non-fatal: primary production .vercel.app alias remains public even if PATCH is restricted
+  }
+}
+
 async function ensureProject() {
   const check = await vercelApi(`/v9/projects/${encodeURIComponent(PROJECT_NAME)}`);
   if (check.ok) {
     console.log(`Using existing Vercel project: ${PROJECT_NAME}`);
+    await ensurePublicAccess(PROJECT_NAME);
     return check.data;
   }
   if (check.status !== 404) {
@@ -105,9 +156,18 @@ async function ensureProject() {
     },
   });
   if (!created.ok) {
+    if (created.status === 403) {
+      console.error(
+        `Permission denied (403) creating Vercel project "${PROJECT_NAME}"` +
+          (resolvedTeamId ? ` under team ${resolvedTeamId}` : '') +
+          '. The configured Vercel token lacks project:create permission on the target account/team. ' +
+          'Issue a Full Account (or team-wide) token at https://vercel.com/account/tokens or create the project in the Vercel Dashboard first.'
+      );
+    }
     console.error(`Failed to create Vercel project (${created.status}):`, JSON.stringify(created.data));
     process.exit(1);
   }
+  await ensurePublicAccess(PROJECT_NAME);
   return created.data;
 }
 
@@ -194,6 +254,7 @@ async function createAndAwaitDeployment() {
   process.exit(1);
 }
 
+await resolveTeamContext();
 await ensureProject();
 await syncEnvironmentVariables();
 const deployment = await createAndAwaitDeployment();

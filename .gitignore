@@ -26,3 +26,6 @@ dist/
 .profile
 .ssh/
 .viminfo
+.gitconfig
+.git-credentials
+.vercel/
