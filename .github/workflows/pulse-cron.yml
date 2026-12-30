@@ -1,0 +1,35 @@
+name: Pulse 3D Pre-Aggregation Cron (10m)
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: pulse-3d-cron-warmer
+  cancel-in-progress: true
+
+jobs:
+  warm-snapshots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Trigger sharded pre-aggregation on Vercel
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          AUTH_ARGS=()
+          if [ -n "${CRON_SECRET:-}" ]; then
+            AUTH_ARGS=(-H "Authorization: Bearer ${CRON_SECRET}")
+          fi
+          curl -fsS --max-time 55 "${AUTH_ARGS[@]}" \
+            "https://global-topic-pulse-3d.vercel.app/api/cron/pulse?shard=all&lang=both" \
+            | head -c 400
+          echo ""
+
+      - name: Warm Vercel Edge CDN snapshots (EN & KO)
+        run: |
+          curl -fsS --max-time 20 -o /dev/null -w "EN status=%{http_code} time=%{time_total}s\n" \
+            "https://global-topic-pulse-3d.vercel.app/api/topics/pulse?lang=en"
+          curl -fsS --max-time 20 -o /dev/null -w "KO status=%{http_code} time=%{time_total}s\n" \
+            "https://global-topic-pulse-3d.vercel.app/api/topics/pulse?lang=ko"

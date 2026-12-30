@@ -146,6 +146,28 @@ export const MapTrendPopover: React.FC<MapTrendPopoverProps> = ({
         </div>
 
         <div className="popover-head-right">
+          {hub.velocity && (
+            <div
+              className={`popover-velocity-chip ${
+                hub.velocity.surgeState === 'NEW' || hub.velocity.surgeState === 'SURGING'
+                  ? 'is-hot'
+                  : ''
+              }`}
+              title={copy.velocityNote}
+            >
+              <span>
+                {hub.velocity.surgeState === 'NEW'
+                  ? copy.surgeNew
+                  : lang === 'ko'
+                    ? '급상승'
+                    : 'VEL Δ'}
+              </span>
+              <strong>
+                {hub.velocity.deltaPct >= 0 ? '+' : ''}
+                {hub.velocity.deltaPct}%
+              </strong>
+            </div>
+          )}
           <div className="popover-score-pill">
             <span>{copy.modalPulse}</span>
             <strong>{hub.buzzScore}</strong>

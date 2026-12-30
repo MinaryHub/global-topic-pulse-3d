@@ -345,10 +345,12 @@ function selectDeclutteredCards(
   density: MapDisplayDensity,
   zoomT: number,
   width: number,
-  highlightedHubIds?: string[]
+  highlightedHubIds?: string[],
+  availWidth = width
 ): ProjectedCard[] {
   if (candidates.length === 0) return [];
   const hlSet = new Set(highlightedHubIds || []);
+  const corridorScale = width < 640 ? 1 : Math.max(0.45, Math.min(1, availWidth / 1180));
 
   if (density === 'MINIMAL') {
     const kept: ProjectedCard[] = [];
@@ -376,7 +378,7 @@ function selectDeclutteredCards(
   });
 
   if (density === 'COMPACT') {
-    const maxCards = width < 640 ? 11 : 26;
+    const maxCards = width < 640 ? 11 : Math.max(10, Math.round(26 * corridorScale));
     const minDist = width < 640 ? 64 : 42;
     const minDistSq = minDist * minDist;
     const accepted: ProjectedCard[] = [];
@@ -402,7 +404,8 @@ function selectDeclutteredCards(
   }
 
   // AUTO (Smart 3-Tier Hierarchy: Pass 1 Spotlight Cards + Pass 2 Compact Capsules)
-  const baseSpot = width < 640 ? Math.round(3 + zoomT * 2) : Math.round(6 + zoomT * 5);
+  const rawBaseSpot = width < 640 ? Math.round(3 + zoomT * 2) : Math.round((6 + zoomT * 5) * corridorScale);
+  const baseSpot = Math.max(width < 640 ? 3 : 4, rawBaseSpot);
   const maxSpot = hlSet.size > 0 ? Math.max(baseSpot, Math.min(8, hlSet.size + 2)) : baseSpot;
   const spotMinDist = width < 640 ? 112 - zoomT * 30 : 96 - zoomT * 32;
   const spotMinDistSq = spotMinDist * spotMinDist;
@@ -432,7 +435,8 @@ function selectDeclutteredCards(
     acceptedIds.add(item.hub.id);
   }
 
-  const maxCompact = width < 640 ? Math.round(5 + zoomT * 4) : Math.round(13 + zoomT * 10);
+  const maxCompact =
+    width < 640 ? Math.round(5 + zoomT * 4) : Math.max(6, Math.round((13 + zoomT * 10) * corridorScale));
   const pillMinDist = width < 640 ? 68 - zoomT * 20 : 46 - zoomT * 18;
   const pillMinDistSq = pillMinDist * pillMinDist;
   let compactCount = 0;
@@ -470,7 +474,8 @@ function repelProjectedCards(
   width: number,
   height: number,
   rightInset = 0,
-  leftSummaryOpen = false
+  leftSummaryOpen = false,
+  selectedId?: string
 ): ProjectedCard[] {
   const topBound = width < 640 ? 196 : 86;
   const bottomBound = height - 86;
@@ -507,7 +512,7 @@ function repelProjectedCards(
     }
   };
 
-  for (let iter = 0; iter < 12; iter++) {
+  for (let iter = 0; iter < 16; iter++) {
     for (let i = 0; i < items.length; i++) {
       for (let j = i + 1; j < items.length; j++) {
         const a = items[i];
@@ -537,7 +542,50 @@ function repelProjectedCards(
       clampAndAvoid(item);
     }
   }
-  return items;
+
+  // Post-repulsion guaranteed zero-overlap filter (dropped cards still remain clickable via 3D/2D beacons)
+  const prioritized = [...items].sort((a, b) => {
+    const aPinned = (selectedId && a.hub.id === selectedId) || a.hub.region === 'CUSTOM' ? 0 : 1;
+    const bPinned = (selectedId && b.hub.id === selectedId) || b.hub.region === 'CUSTOM' ? 0 : 1;
+    if (aPinned !== bPinned) return aPinned - bPinned;
+    const aTier = a.tier === 'SPOTLIGHT' ? 0 : 1;
+    const bTier = b.tier === 'SPOTLIGHT' ? 0 : 1;
+    if (aTier !== bTier) return aTier - bTier;
+    return a.rank - b.rank;
+  });
+
+  const kept: ProjectedCard[] = [];
+  const keptRects: Array<{ l: number; t: number; r: number; b: number }> = [];
+
+  for (const item of prioritized) {
+    const isPinned = Boolean(selectedId && item.hub.id === selectedId) || item.hub.region === 'CUSTOM';
+    const dim = getCardDims(item.tier, width);
+    const l = item.cx - dim.w / 2;
+    const r = item.cx + dim.w / 2;
+    const t = item.cy - dim.h / 2;
+    const b = item.cy + dim.h / 2;
+
+    if (!isPinned) {
+      if (avoidTopLeft && l < summaryRightPx - 1 && t < summaryBottomPx - 1) {
+        continue;
+      }
+      let collides = false;
+      for (const kr of keptRects) {
+        const ox = Math.min(r, kr.r) - Math.max(l, kr.l);
+        const oy = Math.min(b, kr.b) - Math.max(t, kr.t);
+        if (ox > 2 && oy > 2) {
+          collides = true;
+          break;
+        }
+      }
+      if (collides) continue;
+    }
+
+    kept.push(item);
+    keptRects.push({ l, t, r, b });
+  }
+
+  return kept;
 }
 
 function getTrendStyleVars(hub: GlobalHub): React.CSSProperties {
@@ -578,6 +626,27 @@ interface MapTrendOverlayLayerProps {
   highlightedHubIds?: string[];
   lang: Lang;
   onSelectHub: (hub: GlobalHub) => void;
+}
+
+function formatHubVelocityBadge(
+  hub: GlobalHub,
+  surgeNewLabel: string
+): { label: string; isHot: boolean } {
+  const traffic = hub.topTopic?.traffic;
+  if (traffic) {
+    return { label: `▲ ${traffic}`, isHot: true };
+  }
+  const vel = hub.velocity;
+  if (vel) {
+    const sign = vel.deltaPct >= 0 ? '+' : '';
+    if (vel.surgeState === 'NEW') {
+      return { label: `${surgeNewLabel} ${sign}${vel.deltaPct}%`, isHot: true };
+    }
+    if (vel.deltaPct >= 18) {
+      return { label: `${sign}${vel.deltaPct}%`, isHot: vel.surgeState === 'SURGING' };
+    }
+  }
+  return { label: `${hub.buzzScore}`, isHot: false };
 }
 
 const MapTrendOverlayLayer: React.FC<MapTrendOverlayLayerProps> = ({
@@ -662,6 +731,7 @@ const MapTrendOverlayLayer: React.FC<MapTrendOverlayLayerProps> = ({
             top.originalLabel !== top.translatedLabel
         );
         const extraPreview = (item.hub.previewTopics || []).slice(1, 3);
+        const velBadge = formatHubVelocityBadge(item.hub, copy.surgeNew);
         const zVal = isHovered ? 52 : isSelected ? 42 : isHighlighted ? 36 : item.tier === 'SPOTLIGHT' ? Math.max(12, 32 - item.rank) : Math.max(2, 14 - Math.floor(item.rank / 4));
 
         if (item.tier === 'COMPACT') {
@@ -692,8 +762,8 @@ const MapTrendOverlayLayer: React.FC<MapTrendOverlayLayerProps> = ({
                     <span>
                       {item.hub.name} ({item.hub.countryCode})
                     </span>
-                    <span className="onmap-velocity-pill">
-                      {top?.traffic ? `▲ ${top.traffic}` : `${item.hub.buzzScore}`}
+                    <span className={`onmap-velocity-pill ${velBadge.isHot ? 'is-hot' : ''}`}>
+                      {velBadge.label}
                     </span>
                   </div>
                   <div className="onmap-pill-tooltip-title">{mainLabel}</div>
@@ -739,8 +809,8 @@ const MapTrendOverlayLayer: React.FC<MapTrendOverlayLayerProps> = ({
               <span className="onmap-cat-dot" style={{ background: catTheme.color }} />
               <span className="onmap-city">{item.hub.name}</span>
               <span className="onmap-cc">{item.hub.countryCode}</span>
-              <span className="onmap-velocity-pill">
-                {top?.traffic ? `▲ ${top.traffic}` : `${item.hub.buzzScore}`}
+              <span className={`onmap-velocity-pill ${velBadge.isHot ? 'is-hot' : ''}`}>
+                {velBadge.label}
               </span>
             </div>
             <div className="onmap-trans-line">{mainLabel}</div>
@@ -1036,16 +1106,20 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
     projectedAnchorsRef.current = nextAnchors;
 
     const zoomT = Math.max(0, Math.min(1, (zoom - 1.0) / 2.6));
+    const availW = Math.max(260, w - rightInset - (leftSummaryOpen && w >= 960 ? 340 : 0));
     const decluttered = selectDeclutteredCards(
       nextCards,
       selectedHub?.id,
       displayDensity,
       zoomT,
       w,
-      highlightedHubIds
+      highlightedHubIds,
+      availW
     );
 
-    setProjectedCards(repelProjectedCards(decluttered, w, h, rightInset, leftSummaryOpen));
+    setProjectedCards(
+      repelProjectedCards(decluttered, w, h, rightInset, leftSummaryOpen, selectedHub?.id)
+    );
   }, [
     hubs,
     arcs,
@@ -1275,6 +1349,7 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const hubsRef = useRef<GlobalHub[]>(hubs);
+  const hubsVersionRef = useRef<number>(0);
   const isOrbitingRef = useRef<boolean>(isOrbiting);
   const rightSidebarOpenRef = useRef<boolean>(rightSidebarOpen);
   const leftSummaryOpenRef = useRef<boolean>(leftSummaryOpen);
@@ -1294,6 +1369,10 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
   onSelectHubRef.current = onSelectHub;
   onSelectCountryRef.current = onSelectCountry;
   langRef.current = lang;
+
+  useEffect(() => {
+    hubsVersionRef.current += 1;
+  }, [hubs]);
 
   const sceneRefs = useRef<{
     scene: THREE.Scene;
@@ -1685,13 +1764,7 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
       const densityVal = displayDensityRef.current;
       const hlSig = (highlightedHubIdsRef.current || []).join(',');
       const selId = selectedHubIdRef.current ?? '';
-      const hubIdsSig = curHubs
-        .map(
-          (h) =>
-            `${h.id}:${h.name}:${h.topTopic?.originalLabel || ''}:${h.topTopic?.translatedLabel || h.topTrendTitle}:${h.topTopic?.sourceLang || ''}`
-        )
-        .join(',');
-      const sig = `${st.lat.toFixed(3)}|${st.lng.toFixed(3)}|${st.distance.toFixed(1)}|${curW}x${curH}|sb=${sidebarFlag}|ls=${summaryFlag}|dn=${densityVal}|hl=${hlSig}|sel=${selId}|${hubIdsSig}`;
+      const sig = `${st.lat.toFixed(3)}|${st.lng.toFixed(3)}|${st.distance.toFixed(1)}|${curW}x${curH}|sb=${sidebarFlag}|ls=${summaryFlag}|dn=${densityVal}|hl=${hlSig}|sel=${selId}|hv=${hubsVersionRef.current}|n=${curHubs.length}`;
 
       if (sig !== lastProjSig && curW >= 40 && curH >= 40) {
         lastProjSig = sig;
@@ -1735,17 +1808,29 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
         });
 
         const zoomT = Math.max(0, Math.min(1, (295 - st.distance) / 150));
+        const availW = Math.max(
+          260,
+          curW - rightInset - (leftSummaryOpenRef.current && curW >= 960 ? 340 : 0)
+        );
         const decluttered = selectDeclutteredCards(
           visible,
           selectedHubIdRef.current,
           displayDensityRef.current,
           zoomT,
           curW,
-          highlightedHubIdsRef.current
+          highlightedHubIdsRef.current,
+          availW
         );
 
         setProjectedCards(
-          repelProjectedCards(decluttered, curW, curH, rightInset, leftSummaryOpenRef.current)
+          repelProjectedCards(
+            decluttered,
+            curW,
+            curH,
+            rightInset,
+            leftSummaryOpenRef.current,
+            selectedHubIdRef.current
+          )
         );
       }
 
@@ -1860,29 +1945,29 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
       }
     }
 
-    // 2. Precision 3D Needle Beacons, Invisible Wide Hit Cylinders & Ground Target Rings
-    hubs.forEach((hub) => {
+    // 2. Precision 3D Needle Beacons, Invisible Wide Hit Cylinders & Ground Target Rings (Tiered for 196 Hubs)
+    hubs.forEach((hub, idx) => {
+      const rank = hub.rank ?? idx + 1;
       const isSelected = selectedHub?.id === hub.id;
       const isHighlighted = hlSet.has(hub.id);
       const isEmphasized = isSelected || isHighlighted;
+      const isSecondary = !isEmphasized && rank > 65;
       const theme = CATEGORY_THEME[hub.dominantCategory] ?? CATEGORY_THEME.BREAKING;
       const tipColor = new THREE.Color(isSelected ? '#ffffff' : theme.color);
       const accentColor = new THREE.Color(theme.color);
 
       const normal = latLngToVec3(hub.position.lat, hub.position.lng, 1).normalize();
-      const stemH = 3.2 + (hub.buzzScore / 100) * 8.5 + (isHighlighted ? 2.2 : 0);
+      const stemH =
+        (isSecondary ? 2.1 + (hub.buzzScore / 100) * 4.2 : 3.2 + (hub.buzzScore / 100) * 8.5) +
+        (isHighlighted ? 2.2 : 0);
 
       // Slender smooth precision stem
-      const stemGeom = new THREE.CylinderGeometry(
-        isEmphasized ? 0.22 : 0.14,
-        isEmphasized ? 0.22 : 0.14,
-        stemH,
-        16
-      );
+      const stemRadius = isEmphasized ? 0.22 : isSecondary ? 0.095 : 0.14;
+      const stemGeom = new THREE.CylinderGeometry(stemRadius, stemRadius, stemH, 10);
       const stemMat = new THREE.MeshBasicMaterial({
         color: accentColor,
         transparent: true,
-        opacity: isEmphasized ? 0.96 : hlSet.size > 0 ? 0.35 : 0.84,
+        opacity: isEmphasized ? 0.96 : hlSet.size > 0 ? 0.28 : isSecondary ? 0.62 : 0.84,
       });
       const stemMesh = new THREE.Mesh(stemGeom, stemMat);
       stemMesh.userData = { hubId: hub.id };
@@ -1891,7 +1976,8 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
       overlaysGroup.add(stemMesh);
 
       // Invisible wide raycast hit cylinder (opacity: 0, NOT visible: false so Raycaster hits it)
-      const hitGeom = new THREE.CylinderGeometry(1.3, 1.3, stemH + 2, 8);
+      const hitRadius = isSecondary ? 0.95 : 1.3;
+      const hitGeom = new THREE.CylinderGeometry(hitRadius, hitRadius, stemH + 2, 6);
       const hitMat = new THREE.MeshBasicMaterial({
         transparent: true,
         opacity: 0,
@@ -1904,31 +1990,34 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
       overlaysGroup.add(hitMesh);
 
       // Crisp pinpoint tip sphere
-      const capGeom = new THREE.SphereGeometry(isEmphasized ? 0.62 : 0.4, 20, 20);
+      const capRadius = isEmphasized ? 0.62 : isSecondary ? 0.28 : 0.4;
+      const capGeom = new THREE.SphereGeometry(capRadius, 12, 12);
       const capMat = new THREE.MeshBasicMaterial({ color: tipColor });
       const capMesh = new THREE.Mesh(capGeom, capMat);
       capMesh.userData = { hubId: hub.id };
-      capMesh.position.copy(normal).multiplyScalar(EARTH_RADIUS + stemH + 0.25);
+      capMesh.position.copy(normal).multiplyScalar(EARTH_RADIUS + stemH + 0.22);
       overlaysGroup.add(capMesh);
 
       // Delicate ground target ring
       const ringGeom = new THREE.RingGeometry(
-        isEmphasized ? 1.05 : 0.65,
-        isEmphasized ? 1.36 : 0.86,
-        40
+        isEmphasized ? 1.05 : isSecondary ? 0.44 : 0.65,
+        isEmphasized ? 1.36 : isSecondary ? 0.6 : 0.86,
+        24
       );
       const ringMat = new THREE.MeshBasicMaterial({
         color: accentColor,
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: isEmphasized ? 0.92 : hlSet.size > 0 ? 0.26 : 0.56,
+        opacity: isEmphasized ? 0.92 : hlSet.size > 0 ? 0.22 : isSecondary ? 0.4 : 0.56,
       });
       const ringMesh = new THREE.Mesh(ringGeom, ringMat);
       ringMesh.userData = { hubId: hub.id };
       ringMesh.position.copy(normal).multiplyScalar(EARTH_RADIUS + 0.34);
       ringMesh.quaternion.setFromUnitVectors(zAxis, normal);
       overlaysGroup.add(ringMesh);
-      pulseRings.push(ringMesh);
+      if (isEmphasized || rank <= 48) {
+        pulseRings.push(ringMesh);
+      }
     });
 
     refs.pulseRings = pulseRings;

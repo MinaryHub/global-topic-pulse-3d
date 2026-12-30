@@ -28,7 +28,7 @@ export const GlobalSummaryPanel: React.FC<GlobalSummaryPanelProps> = ({
 }) => {
   const copy = UI_COPY[lang];
   const themeCycleRef = useRef<Record<string, number>>({});
-  const [tab, setTab] = useState<'BRIEF' | 'SOURCES'>('BRIEF');
+  const [tab, setTab] = useState<'BRIEF' | 'VELOCITY' | 'SOURCES'>('BRIEF');
 
   if (!summary || summary.totalCountries === 0) return null;
 
@@ -71,6 +71,8 @@ export const GlobalSummaryPanel: React.FC<GlobalSummaryPanelProps> = ({
   const visibleBreakdown = summary.categoryBreakdown.filter((c) => c.count > 0);
   const sources = summary.sourceBreakdown ?? [];
   const socialPulse = summary.socialPulse ?? [];
+  const velocityLeaders = summary.velocityLeaders ?? [];
+  const engine = summary.engineTelemetry;
 
   return (
     <section className="global-summary-panel" aria-label={copy.briefingTitle}>
@@ -94,7 +96,7 @@ export const GlobalSummaryPanel: React.FC<GlobalSummaryPanelProps> = ({
         </div>
       </div>
 
-      {/* Segmented Brief / 6-Source Intelligence Architecture Switch */}
+      {/* Segmented Brief / Velocity Δ% / Engine · 6-Source Switch */}
       <div className="gsp-tabs" role="tablist" aria-label={copy.briefingTitle}>
         <button
           type="button"
@@ -108,6 +110,15 @@ export const GlobalSummaryPanel: React.FC<GlobalSummaryPanelProps> = ({
         <button
           type="button"
           role="tab"
+          aria-selected={tab === 'VELOCITY'}
+          className={`gsp-tab-btn ${tab === 'VELOCITY' ? 'active' : ''}`}
+          onClick={() => setTab('VELOCITY')}
+        >
+          {copy.velocityTab}
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={tab === 'SOURCES'}
           className={`gsp-tab-btn ${tab === 'SOURCES' ? 'active' : ''}`}
           onClick={() => setTab('SOURCES')}
@@ -116,7 +127,7 @@ export const GlobalSummaryPanel: React.FC<GlobalSummaryPanelProps> = ({
         </button>
       </div>
 
-      {tab === 'BRIEF' ? (
+      {tab === 'BRIEF' && (
         <>
           <p className="global-summary-digest">{summary.digest}</p>
 
@@ -249,7 +260,55 @@ export const GlobalSummaryPanel: React.FC<GlobalSummaryPanelProps> = ({
             </div>
           )}
         </>
-      ) : (
+      )}
+
+      {tab === 'VELOCITY' && (
+        <>
+          <div className="gsp-velocity-head">
+            <p className="gsp-sources-note">{copy.velocityNote}</p>
+            {engine && (
+              <span className="gsp-bucket-pill">
+                {lang === 'ko'
+                  ? `24H 버킷 ${engine.historySnapshots}회`
+                  : `24H · ${engine.historySnapshots} snap${engine.historySnapshots === 1 ? '' : 's'}`}
+              </span>
+            )}
+          </div>
+
+          <div className="gsp-velocity-list">
+            {velocityLeaders.map((item, idx) => {
+              const catTheme = CATEGORY_THEME[item.category] ?? CATEGORY_THEME.BREAKING;
+              const sign = item.deltaPct >= 0 ? '+' : '';
+              const isHot = item.surgeState === 'NEW' || item.surgeState === 'SURGING';
+              return (
+                <button
+                  key={item.hubId}
+                  type="button"
+                  className="gsp-velocity-row"
+                  onClick={() => onSelectHubById(item.hubId)}
+                >
+                  <span className="gsp-vel-rank">{copy.rankBadge(idx + 1)}</span>
+                  <span className="gsp-cat-dot" style={{ background: catTheme.color }} />
+                  <div className="gsp-vel-main">
+                    <div className="gsp-vel-loc">
+                      <span className="gsp-vel-city">{item.hubName}</span>
+                      <span className="gsp-vel-cc">{item.countryCode}</span>
+                    </div>
+                    <div className="gsp-vel-headline">{item.headline}</div>
+                  </div>
+                  <span className={`gsp-vel-delta ${isHot ? 'is-hot' : ''}`}>
+                    {item.surgeState === 'NEW'
+                      ? `${copy.surgeNew} ${sign}${item.deltaPct}%`
+                      : `▲ ${sign}${item.deltaPct}%`}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
+
+      {tab === 'SOURCES' && (
         <>
           <p className="gsp-sources-note">{copy.sourcesArchitectureNote}</p>
 
@@ -267,6 +326,25 @@ export const GlobalSummaryPanel: React.FC<GlobalSummaryPanelProps> = ({
               <span className="gsp-telemetry-lbl">{lang === 'ko' ? '수집 시그널' : 'Signals'}</span>
             </div>
           </div>
+
+          {engine && (
+            <div className="gsp-engine-bar">
+              <div className="gsp-engine-bar-top">
+                <span className="mono-live-dot" />
+                <span className="gsp-engine-title">{copy.engineBadgeLabel}</span>
+                <span className="gsp-engine-layer">{engine.cacheLayer}</span>
+              </div>
+              <div className="gsp-engine-meta">
+                <span>&lt;100ms SWR</span>
+                <span>·</span>
+                <span>{engine.shardCount}-Shard Cron</span>
+                <span>·</span>
+                <span>{engine.backend === 'UPSTASH_REDIS' ? 'Upstash KV' : 'Edge /tmp KV'}</span>
+                <span>·</span>
+                <span>{engine.historySnapshots}B</span>
+              </div>
+            </div>
+          )}
 
           {sources.length > 0 && (
             <div className="gsp-sources-list">

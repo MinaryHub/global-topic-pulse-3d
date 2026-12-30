@@ -2,6 +2,14 @@
 
 All notable changes to **Global Topic Pulse 3D** are documented in this file following [Semantic Versioning](https://semver.org/).
 
+## [1.9.0] - 2026-12-30
+
+### Added
+- **Full 195-Country Pre-Loaded Live Coverage (196 Global Hubs)**: Expanded pre-aggregated real-time tracking to all 193 UN Member States plus Taiwan (`TW`) and Hong Kong (`HK`) via [`server/worldCatalog195.js`](./server/worldCatalog195.js), with 20-shard regional `gl`/`hl` Google News edition routing so smaller sovereign nations always receive genuine local headlines rather than generic US fallbacks.
+- **Stage-2 Sharded Cron + Dual-Layer Edge KV / Redis SWR Engine (`<100ms`)**: Added [`server/pulseStore.js`](./server/pulseStore.js) supporting Upstash Redis / Vercel KV REST (`UPSTASH_REDIS_REST_URL` / `KV_REST_API_URL`) with automatic zero-key fallback to atomic `/tmp` persistence + Stale-While-Revalidate (`240s` fresh / `1800s` SWR), `/api/cron/pulse` 4-shard pre-aggregation worker, `/api/cron/status` telemetry, Vercel Hobby daily cron, and a 10-minute GitHub Actions warmer ([`.github/workflows/pulse-cron.yml`](./.github/workflows/pulse-cron.yml)).
+- **24-Bucket Rolling Time-Series Momentum & Velocity (`Δ%`)**: Replaced flat buzz scoring with an organic freshness-decay, publisher-diversity, cross-source, and log-traffic scorer paired with a 24-snapshot rolling ring buffer computing `deltaPct`, `rankDelta`, and `surgeState` (`NEW` / `SURGING` / `RISING` / `STEADY`). Surfaced across a new **`Velocity Δ` (`급상승 Δ`)** leaderboard tab, on-map Spotlight & hover badges, and the Right Sidebar header.
+- **Optional External Source Plugins & 196-Hub 3D Optimizations**: Added zero-regression env-gated `GNEWS_API_KEY` and `YOUTUBE_API_KEY` plugin connectors, O(1) `hubsVersionRef` animation loop checks, and tiered 3D needle beacon geometry for smooth 60fps rendering across 196 live beacons.
+
 ## [1.8.0] - 2026-12-30
 
 ### Added

@@ -1,20 +1,18 @@
-# PULSE 3D — Global Trends Map
+# PULSE 3D — Global Trends Map (`v1.9.0`)
 
 ![PULSE 3D Global Trends Map](./screenshots/00-feature-banner-3d-globe.png)
 
-Real-time global news, surging search trends, and live social/community discussions visualized in **vivid category colors** directly over a **standalone key-free 3D WebGL globe and 2D vector map** — **no Map API keys**, and **no environment variables** required.
+Real-time global news, surging search trends, Wikipedia readership spikes, and live social/community discussions across **all 195 countries & territories (196 live hubs)** visualized in **vivid category colors** directly over a **standalone key-free 3D WebGL globe and 2D vector map** — **no Map API keys**, and **no required environment variables**.
 
-## Highlights (`v1.5.0`)
+## Highlights (`v1.9.0`)
 
-- **Clean Map (`#1` Topic Only + Arcs Off by Default)**: Connection arcs start hidden (`OFF`) and can be toggled on anytime. Each country/city displays only its **`#1` (`1위`)** topic directly on the map.
-- **Right Sidebar Ranked `1–10` (`1위 ~ 10위`)**: Clicking any city on the 3D Globe or 2D Map opens a non-blocking Right Sidebar displaying its ranked **Top 1–10** live topics with local time and live weather while keeping the globe interactive.
-- **Original (`원어`) + Bilingual Translation (`EN` / `한`)**: Fetches each region's native-language feeds and automatically shows **Original + English** in `EN` mode and **Original + Korean** in `한` mode across both the map cards and the `1–10` sidebar.
-- **100% Zero API Keys / Zero Config**: Runs locally and deploys on Vercel directly from GitHub with zero API keys or environment variables.
-- **Standalone 3D WebGL Globe (Default) + 2D Vector Map**: Built with Three.js, `d3-geo`, and Natural Earth (`world-atlas`). Calm Slate (`DARK`) and Light (`SILVER`) styling stays strictly on the map surface while 3D hexagonal pulse pillars, beacons, leader lines, and live trend cards shine in vivid category colors.
-- **Semantic Version Management**: Tracked via Git tags (`v1.0.0` ~ `v1.5.0`), [`CHANGELOG.md`](./CHANGELOG.md), `/api/version`, and an in-app release viewer.
-- **App Icons & Store Assets**:
-  - Icons & PWA Manifest: [`public/icon.svg`](./public/icon.svg), [`public/icons/icon-1024.png`](./public/icons/icon-1024.png), [`public/icons/icon-512.png`](./public/icons/icon-512.png), [`public/icons/icon-192.png`](./public/icons/icon-192.png), [`public/apple-touch-icon.png`](./public/apple-touch-icon.png), [`public/favicon-32.png`](./public/favicon-32.png), [`public/manifest.webmanifest`](./public/manifest.webmanifest)
-  - Store Registration Screenshots: [`screenshots/`](./screenshots/) (`1920x1080` widescreen & `1080x1920` mobile portrait)
+- **All 195 Sovereign Countries & Key Territories (`196` Pre-Loaded Hubs)**: Tracks all 193 UN Member States plus Taiwan (`TW`) and Hong Kong (`HK`) out of the box using 20-shard regional Google News edition routing, Google Trends daily surges, Wikimedia country readership spikes, Bluesky live trending, Mastodon, and Hacker News.
+- **Stage-2 Pre-Aggregation Cron + Edge KV/SWR Engine (`<100ms` Warm Snapshots)**: Dual-layer L1 Memory + L2 Upstash Redis / Vercel KV (or automatic zero-key `/tmp` SWR fallback) kept warm by 4-shard `/api/cron/pulse` sweeps, Vercel daily cron, and a 10-minute GitHub Actions workflow.
+- **24-Bucket Time-Series Momentum & Velocity (`Δ%`)**: Organic freshness-decay + publisher-diversity scoring and rolling snapshot comparison highlight newly breaking surges (`NEW +Δ%`) across the **`Velocity Δ` (`급상승 Δ`)** leaderboard tab, on-map Spotlight cards, and Right Sidebar.
+- **3-Tier Spatial Topic Hierarchy & Display Density Switcher**: Combines Spotlight Dispatch Cards, Compact Editorial Topic Capsules, and precision 3D/2D Beacons with an on-canvas `Smart` / `Compact` / `Beacons` switcher, Hover Top 1–3 instant previews, and Cross-Border Theme resonance arcs.
+- **4-Channel Right Sidebar (`1–10`) & Bilingual Original + EN / KO**: Click any country or beacon on the 3D Globe or 2D Map to inspect ranked `Top 10 | News | Surge · Wiki | Social` topics with automatic **Original + English** (`EN`) or **Original + Korean** (`한`) translation.
+- **100% Zero API Keys / Zero Config**: Runs locally and deploys on Vercel directly from GitHub with zero required API keys or environment variables (optional Upstash Redis/Vercel KV, `CRON_SECRET`, `GNEWS_API_KEY`, and `YOUTUBE_API_KEY` supported in [`.env.example`](./.env.example)).
+- **Semantic Version Management & Store Assets**: Tracked via Git tags (`v1.0.0` ~ `v1.9.0`), [`CHANGELOG.md`](./CHANGELOG.md), `/api/version`, PWA icons ([`public/`](./public/)), and updated screenshots ([`screenshots/`](./screenshots/)).
 
 ## 1-Click Vercel Deployment (GitHub Integration)
 

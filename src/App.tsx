@@ -232,7 +232,12 @@ export default function App() {
           setAlertMessage(detail?.error || `Error (${resp.status})`);
           return;
         }
-        const nextHub: GlobalHub = { ...detail, rank: hub.rank };
+        const nextHub: GlobalHub = {
+          ...detail,
+          rank: hub.rank,
+          velocity: detail.velocity ?? hub.velocity,
+          momentumScore: detail.momentumScore ?? hub.momentumScore,
+        };
         setSelectedHub(nextHub);
         if (nextHub.id.startsWith('custom-')) {
           setCustomHubs([nextHub]);

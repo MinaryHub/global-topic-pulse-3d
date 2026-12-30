@@ -57,6 +57,13 @@ export interface WeatherSnapshot {
   isDaytime: boolean;
 }
 
+export interface HubVelocity {
+  deltaPct: number;
+  rankDelta: number;
+  surgeState: 'NEW' | 'SURGING' | 'RISING' | 'STEADY';
+  isNewLead?: boolean;
+}
+
 export interface GlobalHub {
   id: string;
   rank?: number;
@@ -78,6 +85,8 @@ export interface GlobalHub {
   } | null;
   region: RegionGroup;
   buzzScore: number;
+  momentumScore?: number;
+  velocity?: HubVelocity;
   dominantCategory: TopicCategory;
   leadHeadline: string;
   topTrendTitle: string;
@@ -142,6 +151,33 @@ export interface RegionalLeaderItem {
   buzzScore: number;
 }
 
+export interface VelocityLeaderItem {
+  hubId: string;
+  hubName: string;
+  countryCode: string;
+  countryName: string;
+  category: TopicCategory;
+  headline: string;
+  buzzScore: number;
+  deltaPct: number;
+  rankDelta: number;
+  surgeState: 'NEW' | 'SURGING' | 'RISING' | 'STEADY';
+}
+
+export interface EngineTelemetryInfo {
+  backend: string;
+  cacheLayer: string;
+  snapshotAgeSec: number;
+  lastCronAt: string | null;
+  lastShardSweep: string | null;
+  historySnapshots: number;
+  shardCount: number;
+  preloadedCountries: number;
+  freshTtlSec: number;
+  swrTtlSec: number;
+  optionalPlugins?: string[];
+}
+
 export interface GlobalSourceStat {
   id: string;
   label: string;
@@ -165,8 +201,10 @@ export interface GlobalPulseSummary {
   categoryBreakdown: GlobalCategoryShare[];
   topThemes: GlobalThemeItem[];
   regionalLeaders: RegionalLeaderItem[];
+  velocityLeaders?: VelocityLeaderItem[];
   sourceBreakdown?: GlobalSourceStat[];
   socialPulse?: GlobalSocialPulseItem[];
+  engineTelemetry?: EngineTelemetryInfo;
   digest: string;
 }
 
