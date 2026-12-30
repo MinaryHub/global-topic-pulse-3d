@@ -5,6 +5,7 @@ dist/
 # Secrets & local environment
 .env
 .env.*
+!.env.example
 
 # Logs & OS files
 *.log
