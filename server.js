@@ -10,15 +10,28 @@ try {
   if (err?.code !== 'ENOENT') throw err;
 }
 
-let pkg = { name: 'global-topic-pulse-3d', version: '1.5.1' };
+let pkg = { name: 'global-topic-pulse-3d', version: '1.6.0' };
 try {
   pkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf-8'));
 } catch {
   // Fallback in Vercel serverless bundles if package.json is outside __dirname
 }
-const APP_VERSION = pkg.version || '1.5.1';
+const APP_VERSION = pkg.version || '1.6.0';
 
 const RELEASE_HISTORY = [
+  {
+    version: '1.6.0',
+    date: '2026-12-30',
+    tag: 'v1.6.0',
+    highlightsEn: [
+      'Complete editorial & cartographic design overhaul: Pretendard Variable + Plus Jakarta Sans + IBM Plex Mono typography and calibrated signal palette',
+      'Spatial 3-module perimeter HUD, precision 3D needle beacons with live country hover coordinates, and 01–10 Editorial Ranked Dispatch Ledger',
+    ],
+    highlightsKo: [
+      '전문 에디토리얼·카토그래피 디자인 전면 개편: Pretendard Variable·IBM Plex Mono 타이포그래피 및 절제된 시그널 팔레트 적용',
+      '3분할 상단 페리미터 HUD, 정밀 3D 니들 비콘 및 국가 호버 좌표 텔레메트리, 우측 01–10 에디토리얼 랭킹 렛저 도입',
+    ],
+  },
   {
     version: '1.5.1',
     date: '2026-12-30',

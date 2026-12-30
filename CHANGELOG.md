@@ -2,6 +2,15 @@
 
 All notable changes to **Global Topic Pulse 3D** are documented in this file following [Semantic Versioning](https://semver.org/).
 
+## [1.6.0] - 2026-12-30
+
+### Changed
+- **Editorial & Cartographic Design Overhaul**: Replaced heavy neon glows, purple-on-dark accents, and nested card clutter with quiet architectural obsidian-slate and mineral-paper surfaces, `1px` hairline dividers, inner specular highlights, and an optically balanced signal palette (`Vermilion`, `Cobalt`, `Carmine`, `Ochre`, `Viridian`).
+- **Typography & Tabular Precision**: Adopted `Pretendard Variable`, `Plus Jakarta Sans`, and `IBM Plex Mono` with `tabular-nums` across ranks (`01`–`10`), coordinates, timestamps, and live indices.
+- **Spatial 3-Module Perimeter HUD & Search Shortcuts**: Split the monolithic top bar into three balanced perimeter modules with `/` and `⌘K` search shortcuts, segmented hairline category filters, and an editorial bottom dispatch ticker.
+- **Precision 3D Needle Beacons & Live Country Hover Telemetry**: Replaced bulky 6-sided 3D columns with slender smooth needle beacons, wide invisible raycast hit targets, solid `1px` hairline leader stems, 2D selected-country shading, and live cursor coordinate + country readouts.
+- **Right Sidebar Editorial Ranked Ledger**: Redesigned the Top 1–10 sidebar into a clean 2-column ranked ledger with `01`–`10` tabular numerals, quiet inline publisher metadata, prominent translated headlines, and calm native-language lines.
+
 ## [1.5.1] - 2026-12-30
 
 ### Fixed

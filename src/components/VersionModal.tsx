@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { GitCommit, Tag, X } from 'lucide-react';
+import { GitCommit, X } from 'lucide-react';
 import { UI_COPY } from '../i18n';
 import type { Lang, ReleaseEntry, VersionInfoResponse } from '../types';
 
@@ -29,24 +29,39 @@ export const VersionModal: React.FC<VersionModalProps> = ({ open, lang, onClose 
     };
   }, [open]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const releases: ReleaseEntry[] = info?.releases ?? [
     {
       version: __APP_VERSION__,
-      date: '2026-12-29',
+      date: '2026-12-30',
       tag: `v${__APP_VERSION__}`,
-      highlightsEn: ['Monotone 3D & 2D On-Map Trends, English default + EN/KO switch'],
-      highlightsKo: ['모노톤 3D/2D 지도 직관적 트렌드 카드 및 영문 기본·한영 전환'],
+      highlightsEn: ['Editorial cartographic UI overhaul, precision 3D needle beacons, and ranked dispatch ledger'],
+      highlightsKo: ['전문 에디토리얼·카토그래피 디자인 개편, 정밀 3D 니들 비콘 및 우측 브리핑 렛저 적용'],
     },
   ];
 
   return (
     <div className="popover-backdrop" onClick={onClose}>
-      <section className="version-modal" onClick={(e) => e.stopPropagation()}>
+      <section
+        className="version-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={copy.versionTitle}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="version-modal-head">
           <div className="version-title-group">
-            <GitCommit size={16} />
+            <GitCommit size={15} />
             <h3>{copy.versionTitle}</h3>
           </div>
           <button type="button" className="popover-close-btn" onClick={onClose} aria-label="Close">
@@ -60,15 +75,12 @@ export const VersionModal: React.FC<VersionModalProps> = ({ open, lang, onClose 
         </div>
 
         <div className="version-list">
-          {releases.map((rel) => {
+          {releases.map((rel, idx) => {
             const notes = lang === 'ko' ? rel.highlightsKo : rel.highlightsEn;
             return (
-              <div key={rel.version} className="version-entry">
+              <div key={rel.version} className={`version-entry ${idx === 0 ? 'is-latest' : ''}`}>
                 <div className="version-entry-head">
-                  <span className="version-tag-chip">
-                    <Tag size={11} />
-                    {rel.tag}
-                  </span>
+                  <span className="version-tag-chip">{rel.tag}</span>
                   <span className="version-date">{rel.date}</span>
                 </div>
                 <ul>

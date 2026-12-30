@@ -35,6 +35,12 @@ function formatLocalClock(timeZoneId: string | null | undefined, lang: Lang): st
   }
 }
 
+function formatGeoCoord(lat: number, lng: number): string {
+  const ns = lat >= 0 ? 'N' : 'S';
+  const ew = lng >= 0 ? 'E' : 'W';
+  return `${Math.abs(lat).toFixed(2)}°${ns}, ${Math.abs(lng).toFixed(2)}°${ew}`;
+}
+
 export const MapTrendPopover: React.FC<MapTrendPopoverProps> = ({
   hub,
   lang,
@@ -78,7 +84,6 @@ export const MapTrendPopover: React.FC<MapTrendPopoverProps> = ({
     '--trend-color': catTheme.color,
     '--trend-bg': catTheme.bg,
     '--trend-border': catTheme.border,
-    '--trend-glow': catTheme.glow,
     '--trend-text-on-fill': catTheme.textOnFill,
   } as React.CSSProperties;
 
@@ -89,12 +94,14 @@ export const MapTrendPopover: React.FC<MapTrendPopoverProps> = ({
       aria-label={`${hub.name} Top 10 live topics`}
     >
       <div className="popover-head">
-        <div>
+        <div className="popover-head-left">
           <div className="popover-eyebrow">
+            <span className="sidebar-cc-dot" style={{ background: catTheme.color }} />
             <span className="popover-rank">{hub.countryCode}</span>
+            <span className="meta-dot">·</span>
             <span className="popover-country">{hub.countryName}</span>
             <span className="popover-coords">
-              {hub.position.lat.toFixed(2)}°, {hub.position.lng.toFixed(2)}°
+              {formatGeoCoord(hub.position.lat, hub.position.lng)}
             </span>
           </div>
           <h2 className="popover-city">{hub.name}</h2>
@@ -106,55 +113,63 @@ export const MapTrendPopover: React.FC<MapTrendPopoverProps> = ({
             <strong>{hub.buzzScore}</strong>
           </div>
           <button type="button" className="popover-close-btn" onClick={onClose} aria-label="Close">
-            <X size={16} />
+            <X size={15} />
           </button>
         </div>
       </div>
 
       <div className="popover-toolbar">
-        {localTime && (
-          <span className="popover-meta-chip">
-            <Clock size={12} />
-            {copy.modalLocalTime} {localTime}
-          </span>
-        )}
-        {hub.weather && hub.weather.temperatureC !== null && (
-          <span className="popover-meta-chip">
-            <CloudSun size={12} />
-            {hub.weather.temperatureC}°C {hub.weather.conditionText}
-          </span>
-        )}
+        <div className="popover-dateline">
+          {localTime && (
+            <span className="popover-meta-chip">
+              <Clock size={11} />
+              <span>
+                {copy.modalLocalTime} {localTime}
+              </span>
+            </span>
+          )}
+          {hub.weather && hub.weather.temperatureC !== null && (
+            <span className="popover-meta-chip">
+              <CloudSun size={11} />
+              <span>
+                {hub.weather.temperatureC}°C {hub.weather.conditionText}
+              </span>
+            </span>
+          )}
+        </div>
 
         <div className="popover-actions">
           <button type="button" className="popover-btn primary" onClick={() => onZoomToCity3D(hub)}>
-            <Building2 size={13} />
+            <Building2 size={12} />
             <span>{copy.modalFly3D}</span>
           </button>
           <button
             type="button"
-            className="popover-btn"
+            className="popover-btn icon-only"
             onClick={() => onRefreshHub(hub)}
             disabled={loadingDetail}
             title={copy.refresh}
+            aria-label={copy.refresh}
           >
-            <RefreshCw size={13} className={loadingDetail ? 'spin-icon' : ''} />
+            <RefreshCw size={12} className={loadingDetail ? 'spin-icon' : ''} />
           </button>
           {hub.mapUri && (
             <a
               href={hub.mapUri}
               target="_blank"
               rel="noopener noreferrer"
-              className="popover-btn"
+              className="popover-btn icon-only"
               title={copy.modalOpenMaps}
+              aria-label={copy.modalOpenMaps}
             >
-              <Globe2 size={13} />
+              <Globe2 size={12} />
             </a>
           )}
         </div>
       </div>
 
       <div className="sidebar-rank-header">
-        <span className="sidebar-rank-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+        <span className="sidebar-rank-title">
           {copy.sidebarHeading}
           {loadingDetail && <Loader2 size={12} className="spin-icon" />}
         </span>
@@ -168,10 +183,9 @@ export const MapTrendPopover: React.FC<MapTrendPopoverProps> = ({
           const itemCatTheme = CATEGORY_THEME[item.category] ?? catTheme;
           const origText = item.originalTitle || item.title;
           const transText = item.translatedTitle || item.title;
-          const showDual = Boolean(item.isTranslated && origText && transText && origText !== transText);
-          const langPairLabel = showDual
-            ? `${item.sourceLang} → ${copy.targetLangTag}`
-            : `${copy.origTag} · ${copy.targetLangTag}`;
+          const showDual = Boolean(
+            item.isTranslated && origText && transText && origText !== transText
+          );
 
           return (
             <a
@@ -179,55 +193,45 @@ export const MapTrendPopover: React.FC<MapTrendPopoverProps> = ({
               href={item.url}
               target="_blank"
               rel="noopener noreferrer"
-              className={`popover-item sidebar-ranked-item ${rank <= 3 ? 'is-top3' : ''}`}
+              className={`sidebar-ranked-item ${rank <= 3 ? 'is-top3' : ''}`}
               style={
                 {
                   '--item-accent': itemCatTheme.color,
-                  '--item-accent-fg': itemCatTheme.textOnFill,
                 } as React.CSSProperties
               }
             >
-              <div className="popover-item-top">
-                <span className={`rank-num-badge ${rank <= 3 ? 'top-3' : ''}`}>
-                  {copy.rankBadge(rank)}
-                </span>
-                <span
-                  className="popover-source-tag"
-                  style={{
-                    color: srcTheme.color,
-                    background: srcTheme.bg,
-                    borderColor: srcTheme.border,
-                  }}
-                >
-                  {item.platform}
-                </span>
-                <span className="sidebar-lang-pair">{langPairLabel}</span>
-                <span className="popover-age">{formatRelativeTime(item.publishedAt, lang)}</span>
-              </div>
+              <span className={`rank-num-badge ${rank <= 3 ? 'top-3' : ''}`}>
+                {copy.rankBadge(rank)}
+              </span>
 
-              {showDual ? (
-                <div className="sidebar-bilingual-block">
+              <div className="sidebar-row-body">
+                <div className="popover-item-top">
+                  <span
+                    className="sidebar-item-dot"
+                    style={{ background: itemCatTheme.color }}
+                  />
+                  <span
+                    className="popover-source-tag"
+                    style={{ color: srcTheme.color }}
+                  >
+                    {item.platform}
+                  </span>
+                  <span className="meta-dot">·</span>
+                  <span className="sidebar-publisher">{item.publisher}</span>
+                  <span className="popover-age">{formatRelativeTime(item.publishedAt, lang)}</span>
+                </div>
+
+                <div className="sidebar-trans-title">
+                  <span>{showDual ? transText : origText}</span>
+                  <ExternalLink size={11} className="item-ext-icon" />
+                </div>
+
+                {showDual && (
                   <div className="sidebar-orig-title">
                     <span className="mini-lang-tag">{item.sourceLang}</span>
                     <span>{origText}</span>
                   </div>
-                  <div className="sidebar-trans-title">
-                    <span className="mini-lang-tag translated">{copy.targetLangTag}</span>
-                    <span>{transText}</span>
-                  </div>
-                </div>
-              ) : (
-                <div className="sidebar-bilingual-block">
-                  <div className="sidebar-trans-title">
-                    <span className="mini-lang-tag">{copy.origTag}</span>
-                    <span>{origText}</span>
-                  </div>
-                </div>
-              )}
-
-              <div className="popover-item-foot">
-                <span>{item.publisher}</span>
-                <ExternalLink size={11} />
+                )}
               </div>
             </a>
           );
@@ -235,7 +239,7 @@ export const MapTrendPopover: React.FC<MapTrendPopoverProps> = ({
 
         {loadingDetail && rankedItems.length < 2 && (
           <div className="popover-hint sidebar-loading-row">
-            <Loader2 size={14} className="spin-icon" />
+            <Loader2 size={13} className="spin-icon" />
             <span>{copy.loadingTop10}</span>
           </div>
         )}

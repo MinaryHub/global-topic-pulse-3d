@@ -407,11 +407,11 @@ export default function App() {
         cameraCommand={cameraCommand}
       />
 
-      {/* Minimal Floating Top Command Capsule */}
+      {/* Spatial 3-Module Perimeter Header (Masthead+Search | Category Rail | Instrument Cluster) */}
       <header className="floating-top-hud">
-        <div className="hud-brand">
-          <img src="/icon.svg" alt="PULSE 3D icon" className="hud-app-icon" />
-          <div className="hud-brand-text">
+        <div className="hud-left-cluster">
+          <div className="hud-brand">
+            <img src="/icon.svg" alt="PULSE 3D icon" className="hud-app-icon" />
             <div className="hud-title-row">
               <h1>{copy.brandName}</h1>
               <button
@@ -423,21 +423,19 @@ export default function App() {
                 v{pulse?.version ?? __APP_VERSION__}
               </button>
             </div>
-            <span className="hud-sub-status">
-              <span className="mono-live-dot" />
-              {loadingPulse ? copy.liveSyncing : copy.spotsActive(allHubs.length, totalSignals)}
-            </span>
           </div>
+
+          <span className="hud-sep" aria-hidden="true" />
+
+          <CitySearchBar
+            lang={lang}
+            onSelectPlace={(pred) => void handleSelectSearchedPlace(pred)}
+            onError={(msg) => setAlertMessage(msg)}
+          />
         </div>
 
-        <CitySearchBar
-          lang={lang}
-          onSelectPlace={(pred) => void handleSelectSearchedPlace(pred)}
-          onError={(msg) => setAlertMessage(msg)}
-        />
-
-        {/* Inline Category Pills with Vivid Category Accent Dots */}
-        <div className="hud-category-group" role="group" aria-label="Topic categories">
+        {/* Clean Segmented Category Rail with Hairline Active Indicator */}
+        <nav className="hud-category-group" role="group" aria-label="Topic categories">
           {CATEGORY_KEYS.map((cat) => {
             const isActive = categoryFilter === cat;
             const catTheme = cat !== 'ALL' ? CATEGORY_THEME[cat] : null;
@@ -447,31 +445,22 @@ export default function App() {
                 type="button"
                 className={`hud-pill ${isActive ? 'active' : ''}`}
                 style={
-                  isActive && catTheme
-                    ? {
-                        background: catTheme.color,
-                        color: catTheme.textOnFill,
-                        boxShadow: `0 0 14px ${catTheme.glow}`,
-                      }
+                  catTheme
+                    ? ({ '--cat-accent': catTheme.color } as React.CSSProperties)
                     : undefined
                 }
                 onClick={() => setCategoryFilter(cat)}
               >
                 {catTheme && (
-                  <span
-                    className="hud-cat-dot"
-                    style={{
-                      background: isActive ? catTheme.textOnFill : catTheme.color,
-                    }}
-                  />
+                  <span className="hud-cat-dot" style={{ background: catTheme.color }} />
                 )}
                 <span>{copy.categories[cat]}</span>
               </button>
             );
           })}
-        </div>
+        </nav>
 
-        {/* Map & Language Controls */}
+        {/* Architectural Map & Language Instrument Cluster */}
         <div className="hud-controls">
           <button
             type="button"
@@ -479,7 +468,7 @@ export default function App() {
             onClick={() => setLang((prev) => (prev === 'en' ? 'ko' : 'en'))}
             title="Switch Language (English / 한국어)"
           >
-            <Languages size={14} />
+            <Languages size={13} />
             <span className={lang === 'en' ? 'lang-active' : 'lang-dim'}>EN</span>
             <span className="lang-sep">/</span>
             <span className={lang === 'ko' ? 'lang-active' : 'lang-dim'}>한</span>
@@ -491,7 +480,7 @@ export default function App() {
             onClick={() => setViewMode((m) => (m === '3D' ? '2D' : '3D'))}
             title="Toggle 3D Globe / 2D Map"
           >
-            {viewMode === '3D' ? <Globe size={14} /> : <MapIcon size={14} />}
+            {viewMode === '3D' ? <Globe size={13} /> : <MapIcon size={13} />}
             <span>{viewMode === '3D' ? copy.view3D : copy.view2D}</span>
           </button>
 
@@ -501,9 +490,11 @@ export default function App() {
             onClick={() => setMonotoneTheme((t) => (t === 'DARK' ? 'SILVER' : 'DARK'))}
             title="Switch Simple Map Tone"
           >
-            <Contrast size={14} />
+            <Contrast size={13} />
             <span>{monotoneTheme === 'DARK' ? copy.toneDark : copy.toneSilver}</span>
           </button>
+
+          <span className="hud-ctrl-sep" aria-hidden="true" />
 
           {viewMode === '3D' && (
             <>
@@ -512,6 +503,7 @@ export default function App() {
                 className="hud-ctrl-btn icon-only"
                 onClick={() => triggerCamera('ORBIT', { lat: 25.0, lng: 122.0 })}
                 title={copy.orbitView}
+                aria-label={copy.orbitView}
               >
                 <Compass size={14} />
               </button>
@@ -520,6 +512,7 @@ export default function App() {
                 className={`hud-ctrl-btn icon-only ${isOrbiting ? 'active' : ''}`}
                 onClick={() => setIsOrbiting((v) => !v)}
                 title={copy.autoOrbit}
+                aria-label={copy.autoOrbit}
               >
                 <Orbit size={14} />
               </button>
@@ -531,6 +524,7 @@ export default function App() {
             className={`hud-ctrl-btn icon-only ${showArcs ? 'active' : ''}`}
             onClick={() => setShowArcs((v) => !v)}
             title={copy.arcsLabel}
+            aria-label={copy.arcsLabel}
           >
             <Share2 size={14} />
           </button>
@@ -541,13 +535,14 @@ export default function App() {
             onClick={() => void loadPulse(lang, { manual: true })}
             disabled={loadingPulse}
             title={copy.refresh}
+            aria-label={copy.refresh}
           >
-            <RefreshCw size={14} className={loadingPulse ? 'spin-icon' : ''} />
+            <RefreshCw size={13} className={loadingPulse ? 'spin-icon' : ''} />
           </button>
         </div>
       </header>
 
-      {/* Bottom Compact Floating Trend Dock (Quick Jump Across Regions & Top #1 Spots) */}
+      {/* Editorial Bottom Dispatch Strip (Regions | Live #1 Ticker | Signal Telemetry) */}
       <footer className="floating-bottom-dock">
         <div className="dock-regions">
           {REGION_CENTERS.map((r) => (
@@ -568,6 +563,8 @@ export default function App() {
             </button>
           ))}
         </div>
+
+        <span className="dock-sep" aria-hidden="true" />
 
         <div className="dock-top-trends" aria-label="Top global trends">
           {filteredHubs.slice(0, 8).map((hub) => {
@@ -590,7 +587,6 @@ export default function App() {
                 onClick={() => void inspectHubOnMap(hub, 'REGIONAL')}
               >
                 <span className="dock-chip-dot" style={{ background: catTheme.color }} />
-                <span className="dock-chip-rank">{copy.top1Badge}</span>
                 <span className="dock-chip-city">{hub.name}</span>
                 <span className="dock-chip-tag">{headline}</span>
               </button>
@@ -598,14 +594,19 @@ export default function App() {
           })}
         </div>
 
+        <span className="dock-sep dock-sep-right" aria-hidden="true" />
+
         <div className="dock-legal">
-          <span>{copy.openDataCredit}</span>
+          <span className="dock-live-status">
+            <span className="mono-live-dot" />
+            {loadingPulse ? copy.liveSyncing : copy.spotsActive(allHubs.length, totalSignals)}
+          </span>
           <a
             href="https://github.com/MinaryHub/global-topic-pulse-3d"
             target="_blank"
             rel="noopener noreferrer"
           >
-            GitHub
+            GitHub ↗
           </a>
         </div>
       </footer>

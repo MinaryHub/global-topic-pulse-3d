@@ -6,7 +6,7 @@ import type { Topology, GeometryCollection } from 'topojson-specification';
 import countriesAtlas from 'world-atlas/countries-110m.json';
 import landAtlas from 'world-atlas/land-110m.json';
 import { CATEGORY_THEME, UI_COPY } from '../i18n';
-import { findCountryAtLatLng } from '../countryGeo';
+import { findCountryAtLatLng, getCountryFeatureByIso2 } from '../countryGeo';
 import type {
   AutocompletePrediction,
   GlobalHub,
@@ -16,6 +16,19 @@ import type {
 } from '../types';
 
 export type CameraPreset = 'ORBIT' | 'REGIONAL' | 'CITY_3D';
+
+interface HoverReadout {
+  countryName: string;
+  countryCode: string;
+  lat: number;
+  lng: number;
+}
+
+function formatTelemetryCoords(lat: number, lng: number): string {
+  const ns = lat >= 0 ? 'N' : 'S';
+  const ew = lng >= 0 ? 'E' : 'W';
+  return `${Math.abs(lat).toFixed(2)}°${ns} ${Math.abs(lng).toFixed(2)}°${ew}`;
+}
 
 interface Globe3DViewProps {
   hubs: GlobalHub[];
@@ -77,30 +90,30 @@ const MAP_PALETTE: Record<
   }
 > = {
   DARK: {
-    bgHex: 0x070b12,
-    bgCss: '#070b12',
-    ocean: '#0c1424',
-    graticule: 'rgba(148, 163, 184, 0.085)',
-    land: '#1e2c42',
-    coastline: 'rgba(94, 122, 162, 0.72)',
-    borders: 'rgba(64, 86, 120, 0.75)',
-    atmosphere: 0x64748b,
-    atmosphereOpacity: 0.22,
-    ambientIntensity: 1.55,
-    dirIntensity: 1.15,
+    bgHex: 0x08090c,
+    bgCss: '#08090c',
+    ocean: '#0d1016',
+    graticule: 'rgba(148, 163, 184, 0.045)',
+    land: '#1a1f29',
+    coastline: 'rgba(156, 168, 186, 0.34)',
+    borders: 'rgba(148, 163, 184, 0.16)',
+    atmosphere: 0x475569,
+    atmosphereOpacity: 0.14,
+    ambientIntensity: 1.65,
+    dirIntensity: 1.05,
   },
   SILVER: {
-    bgHex: 0xdce3ed,
-    bgCss: '#dce3ed',
-    ocean: '#cfd9e6',
-    graticule: 'rgba(71, 85, 105, 0.095)',
-    land: '#f5f8fc',
-    coastline: 'rgba(128, 146, 170, 0.78)',
-    borders: 'rgba(170, 184, 204, 0.85)',
+    bgHex: 0xe3e6eb,
+    bgCss: '#e3e6eb',
+    ocean: '#dde1e7',
+    graticule: 'rgba(71, 85, 105, 0.05)',
+    land: '#f6f6f3',
+    coastline: 'rgba(71, 85, 105, 0.36)',
+    borders: 'rgba(100, 116, 139, 0.22)',
     atmosphere: 0x94a3b8,
-    atmosphereOpacity: 0.24,
-    ambientIntensity: 1.85,
-    dirIntensity: 0.85,
+    atmosphereOpacity: 0.15,
+    ambientIntensity: 1.9,
+    dirIntensity: 0.78,
   },
 };
 
@@ -131,7 +144,7 @@ function getEarthTexture(theme: MonotoneTheme): THREE.CanvasTexture {
     ctx.beginPath();
     pathGen(GRATICULE_GEO);
     ctx.strokeStyle = pal.graticule;
-    ctx.lineWidth = 1;
+    ctx.lineWidth = 0.85;
     ctx.stroke();
 
     // Continents & islands
@@ -140,20 +153,20 @@ function getEarthTexture(theme: MonotoneTheme): THREE.CanvasTexture {
     ctx.fillStyle = pal.land;
     ctx.fill();
     ctx.strokeStyle = pal.coastline;
-    ctx.lineWidth = 1.25;
+    ctx.lineWidth = 0.95;
     ctx.stroke();
 
     // Internal country borders
     ctx.beginPath();
     pathGen(BORDERS_GEO as unknown as GeoPermissibleObjects);
     ctx.strokeStyle = pal.borders;
-    ctx.lineWidth = 0.85;
+    ctx.lineWidth = 0.65;
     ctx.stroke();
   }
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
+  texture.anisotropy = 8;
   texture.needsUpdate = true;
   earthTextureCache[theme] = texture;
   return texture;
@@ -295,12 +308,12 @@ function repelProjectedCards(
   height: number,
   rightInset = 0
 ): ProjectedCard[] {
-  const marginX = width < 640 ? 92 : 112;
+  const marginX = width < 640 ? 94 : 116;
   const maxRight = Math.max(marginX + 60, width - rightInset - marginX);
-  const topBound = width < 640 ? 228 : 94;
-  const bottomBound = height - 78;
-  const boxW = width < 640 ? 168 : 196;
-  const boxH = 74;
+  const topBound = width < 640 ? 196 : 86;
+  const bottomBound = height - 82;
+  const boxW = width < 640 ? 172 : 208;
+  const boxH = 72;
 
   for (let iter = 0; iter < 6; iter++) {
     for (let i = 0; i < items.length; i++) {
@@ -407,6 +420,8 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
   const [renderTick, setRenderTick] = useState(0);
   const [stageSize, setStageSize] = useState({ w: 0, h: 0 });
   const [projectedCards, setProjectedCards] = useState<ProjectedCard[]>([]);
+  const [hoverReadout, setHoverReadout] = useState<HoverReadout | null>(null);
+  const lastHoverTsRef = useRef<number>(0);
 
   useEffect(() => {
     if (cameraCommand.seq === 0) return;
@@ -466,7 +481,7 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
     ctx.beginPath();
     pathGen(GRATICULE_GEO);
     ctx.strokeStyle = pal.graticule;
-    ctx.lineWidth = 1;
+    ctx.lineWidth = 0.85;
     ctx.stroke();
 
     // Land & coastlines
@@ -475,17 +490,31 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
     ctx.fillStyle = pal.land;
     ctx.fill();
     ctx.strokeStyle = pal.coastline;
-    ctx.lineWidth = 1.15;
+    ctx.lineWidth = 0.95;
     ctx.stroke();
 
     // Country borders
     ctx.beginPath();
     pathGen(BORDERS_GEO as unknown as GeoPermissibleObjects);
     ctx.strokeStyle = pal.borders;
-    ctx.lineWidth = 0.75;
+    ctx.lineWidth = 0.65;
     ctx.stroke();
 
-    // Vivid 2D Resonance Arcs (Hidden by default; shown only when toggled on)
+    // Subtle highlight for currently selected country
+    if (selectedHub?.countryCode) {
+      const selectedFeat = getCountryFeatureByIso2(selectedHub.countryCode);
+      if (selectedFeat) {
+        ctx.beginPath();
+        pathGen(selectedFeat.feature);
+        ctx.fillStyle = monotoneTheme === 'DARK' ? 'rgba(255, 255, 255, 0.055)' : 'rgba(15, 23, 42, 0.05)';
+        ctx.fill();
+        ctx.strokeStyle = monotoneTheme === 'DARK' ? 'rgba(255, 255, 255, 0.24)' : 'rgba(15, 23, 42, 0.28)';
+        ctx.lineWidth = 1.15;
+        ctx.stroke();
+      }
+    }
+
+    // 2D Resonance Arcs (Hidden by default; shown only when toggled on)
     if (showArcs) {
       for (const arc of arcs) {
         const p1 = proj([arc.from.lng, arc.from.lat]);
@@ -501,19 +530,19 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
         ctx.moveTo(p1[0], p1[1]);
         ctx.quadraticCurveTo(midX, midY, p2[0], p2[1]);
         ctx.strokeStyle = theme.color;
-        ctx.globalAlpha = 0.62;
-        ctx.lineWidth = 1.6;
+        ctx.globalAlpha = 0.52;
+        ctx.lineWidth = 1.25;
         ctx.stroke();
         ctx.globalAlpha = 1;
       }
     }
 
-    // Project hubs for vivid Top-1 on-map trend cards
+    // Project hubs for Top-1 on-map editorial callout cards
     const rightInset = rightSidebarOpen && w >= 960 ? 434 : 0;
-    const marginX = w < 640 ? 92 : 112;
+    const marginX = w < 640 ? 94 : 116;
     const maxRight = Math.max(marginX + 60, w - rightInset - marginX);
-    const topBound = w < 640 ? 228 : 94;
-    const bottomBound = h - 78;
+    const topBound = w < 640 ? 196 : 86;
+    const bottomBound = h - 82;
     const nextCards: ProjectedCard[] = [];
 
     hubs.forEach((hub, index) => {
@@ -532,7 +561,7 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
     });
 
     setProjectedCards(repelProjectedCards(nextCards, w, h, rightInset));
-  }, [hubs, arcs, monotoneTheme, showArcs, rightSidebarOpen, stageSize, renderTick]);
+  }, [hubs, arcs, selectedHub, monotoneTheme, showArcs, rightSidebarOpen, stageSize, renderTick]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     dragRef.current = {
@@ -543,34 +572,85 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
       downY: e.clientY,
       maxMove: 0,
     };
+    e.currentTarget.style.cursor = 'grabbing';
     e.currentTarget.setPointerCapture(e.pointerId);
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!dragRef.current.active) return;
-    const dx = e.clientX - dragRef.current.x;
-    const dy = e.clientY - dragRef.current.y;
-    const moved = Math.hypot(e.clientX - dragRef.current.downX, e.clientY - dragRef.current.downY);
-    dragRef.current.x = e.clientX;
-    dragRef.current.y = e.clientY;
-    if (moved > dragRef.current.maxMove) {
-      dragRef.current.maxMove = moved;
+    if (dragRef.current.active) {
+      const dx = e.clientX - dragRef.current.x;
+      const dy = e.clientY - dragRef.current.y;
+      const moved = Math.hypot(e.clientX - dragRef.current.downX, e.clientY - dragRef.current.downY);
+      dragRef.current.x = e.clientX;
+      dragRef.current.y = e.clientY;
+      if (moved > dragRef.current.maxMove) {
+        dragRef.current.maxMove = moved;
+      }
+      const { zoom } = viewStateRef.current;
+      const degPerPx = 360 / Math.max(stageSize.w * zoom, 320);
+      viewStateRef.current.centerLng = normalizeLng(viewStateRef.current.centerLng - dx * degPerPx);
+      viewStateRef.current.centerLat = clampLat(viewStateRef.current.centerLat + dy * degPerPx);
+      setRenderTick((t) => t + 1);
+      return;
     }
-    const { zoom } = viewStateRef.current;
-    const degPerPx = 360 / Math.max(stageSize.w * zoom, 320);
-    viewStateRef.current.centerLng = normalizeLng(viewStateRef.current.centerLng - dx * degPerPx);
-    viewStateRef.current.centerLat = clampLat(viewStateRef.current.centerLat + dy * degPerPx);
-    setRenderTick((t) => t + 1);
+
+    const now = performance.now();
+    if (now - lastHoverTsRef.current < 45) return;
+    lastHoverTsRef.current = now;
+
+    const { w, h } = stageSize;
+    if (w < 40 || h < 40) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const localX = e.clientX - rect.left;
+    const localY = e.clientY - rect.top;
+
+    const { centerLng, centerLat, zoom } = viewStateRef.current;
+    const baseScale = Math.max(w / (2 * Math.PI), h / Math.PI) * 1.02;
+    const scale = baseScale * zoom;
+    const proj = geoEquirectangular()
+      .scale(scale)
+      .rotate([-centerLng, 0])
+      .translate([w / 2, h / 2 + (centerLat * Math.PI * scale) / 180]);
+
+    const inv = proj.invert?.([localX, localY]);
+    if (!inv || !Number.isFinite(inv[0]) || !Number.isFinite(inv[1]) || Math.abs(inv[1]) > 85) {
+      e.currentTarget.style.cursor = 'grab';
+      setHoverReadout((prev) => (prev ? null : prev));
+      return;
+    }
+    const lng = normalizeLng(inv[0]);
+    const lat = inv[1];
+    const hitCountry = findCountryAtLatLng(lat, lng, lang);
+    if (hitCountry) {
+      e.currentTarget.style.cursor = 'pointer';
+      setHoverReadout((prev) =>
+        prev && prev.countryCode === hitCountry.countryCode && Math.abs(prev.lat - lat) < 0.25 && Math.abs(prev.lng - lng) < 0.25
+          ? prev
+          : { countryName: hitCountry.countryName, countryCode: hitCountry.countryCode, lat, lng }
+      );
+    } else {
+      e.currentTarget.style.cursor = 'grab';
+      setHoverReadout((prev) => (prev ? null : prev));
+    }
   };
 
-  const handlePointerCancel = () => {
+  const handlePointerCancel = (e: React.PointerEvent<HTMLCanvasElement>) => {
     dragRef.current.active = false;
+    e.currentTarget.style.cursor = 'grab';
+  };
+
+  const handlePointerLeave = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!dragRef.current.active) {
+      e.currentTarget.style.cursor = 'grab';
+      setHoverReadout(null);
+    }
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const wasActive = dragRef.current.active;
     const maxMove = dragRef.current.maxMove;
     dragRef.current.active = false;
+    e.currentTarget.style.cursor = 'grab';
     if (!wasActive || maxMove >= 6) return;
 
     const { w, h } = stageSize;
@@ -626,6 +706,7 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerCancel}
+        onPointerLeave={handlePointerLeave}
         onWheel={handleWheel}
       />
 
@@ -648,19 +729,19 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
                     x2={item.cx}
                     y2={item.cy}
                     stroke={theme.color}
-                    strokeOpacity={isSelected ? 0.95 : 0.65}
-                    strokeWidth={isSelected ? 2 : 1.3}
-                    strokeDasharray={isSelected ? undefined : '3 3'}
+                    strokeOpacity={isSelected ? 0.85 : 0.36}
+                    strokeWidth={isSelected ? 1.4 : 1}
                   />
                   <circle
                     cx={item.gx}
                     cy={item.gy}
-                    r={isSelected ? 8 : 5.5}
-                    fill={theme.glow}
+                    r={isSelected ? 7 : 5.5}
+                    fill="none"
                     stroke={theme.color}
-                    strokeWidth="1.25"
+                    strokeOpacity={isSelected ? 0.85 : 0.45}
+                    strokeWidth="1"
                   />
-                  <circle cx={item.gx} cy={item.gy} r={isSelected ? 3.8 : 2.8} fill={theme.color} />
+                  <circle cx={item.gx} cy={item.gy} r={isSelected ? 3.2 : 2.4} fill={theme.color} />
                 </g>
               );
             })}
@@ -668,6 +749,7 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
 
           {projectedCards.map((item) => {
             const isSelected = selectedHub?.id === item.hub.id;
+            const catTheme = CATEGORY_THEME[item.hub.dominantCategory] ?? CATEGORY_THEME.BREAKING;
             const styleVars = getTrendStyleVars(item.hub);
             const top = item.hub.topTopic;
             const showDual = Boolean(
@@ -690,26 +772,32 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
                 onClick={() => onSelectHub(item.hub)}
               >
                 <div className="onmap-card-head">
-                  <span className="onmap-rank">{copy.top1Badge}</span>
+                  <span className="onmap-cat-dot" style={{ background: catTheme.color }} />
                   <span className="onmap-city">{item.hub.name}</span>
                   <span className="onmap-cc">{item.hub.countryCode}</span>
-                  <span className="onmap-lang-chip">
-                    {top?.sourceLang || item.hub.countryCode}
-                  </span>
+                  <span className="onmap-rank">{copy.top1Badge}</span>
                 </div>
-                {showDual && top ? (
-                  <>
-                    <div className="onmap-orig-line">{top.originalLabel}</div>
-                    <div className="onmap-trans-line">{top.translatedLabel}</div>
-                  </>
-                ) : (
-                  <div className="onmap-trans-line">
-                    {top?.translatedLabel || item.hub.topTrendTitle || item.hub.leadHeadline}
+                <div className="onmap-trans-line">
+                  {top?.translatedLabel || item.hub.topTrendTitle || item.hub.leadHeadline}
+                </div>
+                {showDual && top && (
+                  <div className="onmap-orig-line">
+                    <span className="onmap-orig-lang">{top.sourceLang}</span>
+                    <span>{top.originalLabel}</span>
                   </div>
                 )}
               </button>
             );
           })}
+        </div>
+      )}
+
+      {hoverReadout && (
+        <div className="map-telemetry-pill" aria-live="polite">
+          <span className="telemetry-coords">{formatTelemetryCoords(hoverReadout.lat, hoverReadout.lng)}</span>
+          <span className="telemetry-sep">·</span>
+          <span className="telemetry-country">{hoverReadout.countryName}</span>
+          <span className="telemetry-cc">{hoverReadout.countryCode}</span>
         </div>
       )}
     </div>
@@ -788,6 +876,7 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
   const [is3DReady, setIs3DReady] = useState(false);
   const [projectedCards, setProjectedCards] = useState<ProjectedCard[]>([]);
   const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+  const [hoverReadout, setHoverReadout] = useState<HoverReadout | null>(null);
 
   // Mount Three.js WebGL 3D Globe
   useEffect(() => {
@@ -831,7 +920,7 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
     rimLight.position.set(-220, -100, -180);
     scene.add(rimLight);
 
-    // Subtle background starfield (visible in Slate mode)
+    // Subtle background starfield (quiet spatial depth in Slate mode)
     const starPositions = new Float32Array(700 * 3);
     for (let i = 0; i < 700; i++) {
       const r = 460 + Math.random() * 440;
@@ -845,9 +934,9 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
     starGeom.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
     const starMat = new THREE.PointsMaterial({
       color: 0x94a3b8,
-      size: 1.4,
+      size: 1.1,
       transparent: true,
-      opacity: monotoneTheme === 'DARK' ? 0.36 : 0,
+      opacity: monotoneTheme === 'DARK' ? 0.15 : 0,
     });
     const stars = new THREE.Points(starGeom, starMat);
     scene.add(stars);
@@ -873,7 +962,7 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
     const atmoMesh = new THREE.Mesh(atmoGeom, atmosphereMaterial);
     scene.add(atmoMesh);
 
-    // Vivid 3D Overlays Group (Pillars, Resonance Arcs, Ground Ring Beacons)
+    // Precision 3D Overlays Group (Needle Beacons, Resonance Arcs, Ground Target Rings)
     const overlaysGroup = new THREE.Group();
     scene.add(overlaysGroup);
 
@@ -893,7 +982,7 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
     setStageSize({ w, h });
     setIs3DReady(true);
 
-    // Pointer Drag, Tap-to-Select Country/Pillar & Wheel Zoom Controls
+    // Pointer Drag, Hover Telemetry, Tap-to-Select Country/Beacon & Wheel Zoom Controls
     const domEl = renderer.domElement;
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
@@ -901,6 +990,7 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
     let downY = 0;
     let downMs = 0;
     let maxMove = 0;
+    let lastHoverTs = 0;
 
     const onPointerDown = (e: PointerEvent) => {
       camStateRef.current.dragging = true;
@@ -913,36 +1003,103 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
       downY = e.clientY;
       downMs = performance.now();
       maxMove = 0;
+      domEl.style.cursor = 'grabbing';
       domEl.setPointerCapture(e.pointerId);
     };
 
     const onPointerMove = (e: PointerEvent) => {
-      if (!camStateRef.current.dragging) return;
-      const dx = e.clientX - camStateRef.current.lastX;
-      const dy = e.clientY - camStateRef.current.lastY;
-      camStateRef.current.lastX = e.clientX;
-      camStateRef.current.lastY = e.clientY;
+      if (camStateRef.current.dragging) {
+        const dx = e.clientX - camStateRef.current.lastX;
+        const dy = e.clientY - camStateRef.current.lastY;
+        camStateRef.current.lastX = e.clientX;
+        camStateRef.current.lastY = e.clientY;
 
-      const moved = Math.hypot(e.clientX - downX, e.clientY - downY);
-      if (moved > maxMove) maxMove = moved;
+        const moved = Math.hypot(e.clientX - downX, e.clientY - downY);
+        if (moved > maxMove) maxMove = moved;
 
-      const zoomFactor = (camStateRef.current.distance - 105) / 180;
-      const scale = 0.24 * Math.max(0.32, zoomFactor);
-      const dLng = -dx * scale;
-      const dLat = dy * scale;
-      camStateRef.current.lng = normalizeLng(camStateRef.current.lng + dLng);
-      camStateRef.current.lat = clampLat(camStateRef.current.lat + dLat);
-      camStateRef.current.velLng = dLng * 0.45;
-      camStateRef.current.velLat = dLat * 0.45;
+        const zoomFactor = (camStateRef.current.distance - 105) / 180;
+        const scale = 0.24 * Math.max(0.32, zoomFactor);
+        const dLng = -dx * scale;
+        const dLat = dy * scale;
+        camStateRef.current.lng = normalizeLng(camStateRef.current.lng + dLng);
+        camStateRef.current.lat = clampLat(camStateRef.current.lat + dLat);
+        camStateRef.current.velLng = dLng * 0.45;
+        camStateRef.current.velLat = dLat * 0.45;
+        return;
+      }
+
+      const now = performance.now();
+      if (now - lastHoverTs < 45) return;
+      lastHoverTs = now;
+
+      const rect = domEl.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNdc.y = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
+      raycaster.setFromCamera(pointerNdc, camera);
+
+      const earthHits = raycaster.intersectObject(earthMesh, false);
+      const earthDist = earthHits[0]?.distance ?? Infinity;
+
+      const overlayHits = raycaster.intersectObjects(overlaysGroup.children, false);
+      for (const hit of overlayHits) {
+        const hitHubId = hit.object.userData?.hubId;
+        if (typeof hitHubId === 'string' && hit.distance <= earthDist + 2) {
+          const matched = hubsRef.current.find((h) => h.id === hitHubId);
+          if (matched) {
+            domEl.style.cursor = 'pointer';
+            setHoverReadout((prev) =>
+              prev && prev.countryCode === matched.countryCode && prev.countryName === matched.name
+                ? prev
+                : {
+                    countryName: matched.name,
+                    countryCode: matched.countryCode,
+                    lat: matched.position.lat,
+                    lng: matched.position.lng,
+                  }
+            );
+            return;
+          }
+        }
+      }
+
+      if (earthHits.length > 0) {
+        const { lat, lng } = vec3ToLatLng(earthHits[0].point);
+        const country = findCountryAtLatLng(lat, lng, langRef.current);
+        if (country) {
+          domEl.style.cursor = 'pointer';
+          setHoverReadout((prev) =>
+            prev &&
+            prev.countryCode === country.countryCode &&
+            Math.abs(prev.lat - lat) < 0.25 &&
+            Math.abs(prev.lng - lng) < 0.25
+              ? prev
+              : { countryName: country.countryName, countryCode: country.countryCode, lat, lng }
+          );
+          return;
+        }
+      }
+
+      domEl.style.cursor = 'grab';
+      setHoverReadout((prev) => (prev ? null : prev));
     };
 
     const onPointerCancel = () => {
       camStateRef.current.dragging = false;
+      domEl.style.cursor = 'grab';
+    };
+
+    const onPointerLeave = () => {
+      if (!camStateRef.current.dragging) {
+        domEl.style.cursor = 'grab';
+        setHoverReadout(null);
+      }
     };
 
     const onPointerUp = (e: PointerEvent) => {
       const wasDragging = camStateRef.current.dragging;
       camStateRef.current.dragging = false;
+      domEl.style.cursor = 'grab';
       if (!wasDragging) return;
       if (maxMove >= 6 || performance.now() - downMs >= 550) return;
 
@@ -957,7 +1114,7 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
       const earthHits = raycaster.intersectObject(earthMesh, false);
       const earthDist = earthHits[0]?.distance ?? Infinity;
 
-      // 2. Check clickable 3D hub pillars, caps & ring beacons on the visible hemisphere
+      // 2. Check clickable 3D hub beacons & ring targets on the visible hemisphere
       const overlayHits = raycaster.intersectObjects(overlaysGroup.children, false);
       for (const hit of overlayHits) {
         const hitHubId = hit.object.userData?.hubId;
@@ -995,6 +1152,7 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
     domEl.addEventListener('pointermove', onPointerMove);
     domEl.addEventListener('pointerup', onPointerUp);
     domEl.addEventListener('pointercancel', onPointerCancel);
+    domEl.addEventListener('pointerleave', onPointerLeave);
     domEl.addEventListener('wheel', onWheel, { passive: false });
 
     const ro = new ResizeObserver(() => {
@@ -1050,10 +1208,10 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
 
       dirLight.position.copy(camPos).add(new THREE.Vector3(60, 80, 40));
 
-      // Gentle ambient pulse on surface beacons
+      // Gentle ambient pulse on surface target rings
       const rings = sceneRefs.current?.pulseRings ?? [];
       if (rings.length > 0) {
-        const pulse = 1 + 0.14 * Math.sin(now * 0.0032);
+        const pulse = 1 + 0.1 * Math.sin(now * 0.0028);
         for (const r of rings) {
           r.scale.set(pulse, pulse, 1);
         }
@@ -1061,7 +1219,7 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
 
       renderer.render(scene, camera);
 
-      // Recompute 2D screen positions of Top-1 trend cards only when camera/viewport/sidebar/hubs change
+      // Recompute 2D screen positions of Top-1 callout cards only when camera/viewport/sidebar/hubs change
       const curW = host.clientWidth;
       const curH = host.clientHeight;
       const curHubs = hubsRef.current;
@@ -1077,10 +1235,10 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
       if (sig !== lastProjSig && curW >= 40 && curH >= 40) {
         lastProjSig = sig;
         const rightInset = rightSidebarOpenRef.current && curW >= 960 ? 434 : 0;
-        const marginX = curW < 640 ? 92 : 112;
+        const marginX = curW < 640 ? 94 : 116;
         const maxRight = Math.max(marginX + 60, curW - rightInset - marginX);
-        const topBound = curW < 640 ? 228 : 94;
-        const bottomBound = curH - 78;
+        const topBound = curW < 640 ? 196 : 86;
+        const bottomBound = curH - 82;
         const visible: ProjectedCard[] = [];
 
         curHubs.forEach((hub, index) => {
@@ -1098,8 +1256,8 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
           const gy = ((1 - tempVec.y) / 2) * curH;
           if (gx < -110 || gx > curW + 110 || gy < -110 || gy > curH + 110) return;
 
-          const pillarH = 3.5 + (hub.buzzScore / 100) * 10.5;
-          const elev = latLngToVec3(hub.position.lat, hub.position.lng, EARTH_RADIUS + pillarH + 5);
+          const stemH = 3.2 + (hub.buzzScore / 100) * 8.5;
+          const elev = latLngToVec3(hub.position.lat, hub.position.lng, EARTH_RADIUS + stemH + 5);
           tempVec.copy(elev).project(camera);
           const ex = ((tempVec.x + 1) / 2) * curW;
           const ey = ((1 - tempVec.y) / 2) * curH;
@@ -1129,6 +1287,7 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
       domEl.removeEventListener('pointermove', onPointerMove);
       domEl.removeEventListener('pointerup', onPointerUp);
       domEl.removeEventListener('pointercancel', onPointerCancel);
+      domEl.removeEventListener('pointerleave', onPointerLeave);
       domEl.removeEventListener('wheel', onWheel);
 
       disposeObject3D(overlaysGroup);
@@ -1142,10 +1301,11 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
       sceneRefs.current = null;
       setIs3DReady(false);
       setProjectedCards([]);
+      setHoverReadout(null);
     };
   }, [viewMode, onViewModeFallback]);
 
-  // Dynamically switch simple map tone (Slate / Light) without remounting WebGL scene
+  // Dynamically switch simple map tone (Slate / Paper) without remounting WebGL scene
   useEffect(() => {
     const refs = sceneRefs.current;
     if (!refs || viewMode !== '3D') return;
@@ -1157,7 +1317,7 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
     refs.atmosphereMaterial.opacity = pal.atmosphereOpacity;
     refs.ambientLight.intensity = pal.ambientIntensity;
     refs.dirLight.intensity = pal.dirIntensity;
-    (refs.stars.material as THREE.PointsMaterial).opacity = monotoneTheme === 'DARK' ? 0.36 : 0;
+    (refs.stars.material as THREE.PointsMaterial).opacity = monotoneTheme === 'DARK' ? 0.15 : 0;
   }, [monotoneTheme, viewMode]);
 
   // Smooth Camera Flights (ORBIT / REGIONAL / CITY_3D)
@@ -1206,69 +1366,86 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
     const upVec = new THREE.Vector3(0, 1, 0);
     const zAxis = new THREE.Vector3(0, 0, 1);
 
-    // 1. Vivid 3D Geodesic Resonance Arcs
+    // 1. Geodesic Resonance Arcs (hidden by default; sleek 0.22 tube when enabled)
     if (showArcs) {
       for (const arc of arcs) {
         const theme = CATEGORY_THEME[arc.category] ?? CATEGORY_THEME.BREAKING;
-        const pts = buildSphericalArcPoints(arc.from, arc.to, 44);
+        const pts = buildSphericalArcPoints(arc.from, arc.to, 48);
         const curve = new THREE.CatmullRomCurve3(pts);
-        const tubeGeom = new THREE.TubeGeometry(curve, 44, 0.34, 8, false);
+        const tubeGeom = new THREE.TubeGeometry(curve, 48, 0.22, 8, false);
         const tubeMat = new THREE.MeshBasicMaterial({
           color: new THREE.Color(theme.color),
           transparent: true,
-          opacity: 0.85,
+          opacity: 0.72,
         });
         overlaysGroup.add(new THREE.Mesh(tubeGeom, tubeMat));
       }
     }
 
-    // 2. Vivid 3D Hexagonal Pulse Pillars & Ground Ring Beacons
+    // 2. Precision 3D Needle Beacons, Invisible Wide Hit Cylinders & Ground Target Rings
     hubs.forEach((hub) => {
       const isSelected = selectedHub?.id === hub.id;
       const theme = CATEGORY_THEME[hub.dominantCategory] ?? CATEGORY_THEME.BREAKING;
-      const color = new THREE.Color(isSelected ? '#ffffff' : theme.color);
+      const tipColor = new THREE.Color(isSelected ? '#ffffff' : theme.color);
       const accentColor = new THREE.Color(theme.color);
 
       const normal = latLngToVec3(hub.position.lat, hub.position.lng, 1).normalize();
-      const pillarH = 3.5 + (hub.buzzScore / 100) * 10.5;
+      const stemH = 3.2 + (hub.buzzScore / 100) * 8.5;
 
-      // Hexagonal Pulse Column
-      const colGeom = new THREE.CylinderGeometry(
-        isSelected ? 0.72 : 0.56,
-        isSelected ? 0.96 : 0.78,
-        pillarH,
-        6
+      // Slender smooth precision stem
+      const stemGeom = new THREE.CylinderGeometry(
+        isSelected ? 0.22 : 0.15,
+        isSelected ? 0.22 : 0.15,
+        stemH,
+        16
       );
-      const colMat = new THREE.MeshBasicMaterial({
+      const stemMat = new THREE.MeshBasicMaterial({
         color: accentColor,
         transparent: true,
-        opacity: isSelected ? 0.96 : 0.86,
+        opacity: isSelected ? 0.96 : 0.84,
       });
-      const colMesh = new THREE.Mesh(colGeom, colMat);
-      colMesh.userData = { hubId: hub.id };
-      colMesh.position.copy(normal).multiplyScalar(EARTH_RADIUS + pillarH / 2);
-      colMesh.quaternion.setFromUnitVectors(upVec, normal);
-      overlaysGroup.add(colMesh);
+      const stemMesh = new THREE.Mesh(stemGeom, stemMat);
+      stemMesh.userData = { hubId: hub.id };
+      stemMesh.position.copy(normal).multiplyScalar(EARTH_RADIUS + stemH / 2);
+      stemMesh.quaternion.setFromUnitVectors(upVec, normal);
+      overlaysGroup.add(stemMesh);
 
-      // Glowing Tip Cap
-      const capGeom = new THREE.SphereGeometry(isSelected ? 1.15 : 0.82, 12, 12);
-      const capMat = new THREE.MeshBasicMaterial({ color });
+      // Invisible wide raycast hit cylinder (opacity: 0, NOT visible: false so Raycaster hits it)
+      const hitGeom = new THREE.CylinderGeometry(1.3, 1.3, stemH + 2, 8);
+      const hitMat = new THREE.MeshBasicMaterial({
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      });
+      const hitMesh = new THREE.Mesh(hitGeom, hitMat);
+      hitMesh.userData = { hubId: hub.id };
+      hitMesh.position.copy(normal).multiplyScalar(EARTH_RADIUS + (stemH + 2) / 2);
+      hitMesh.quaternion.setFromUnitVectors(upVec, normal);
+      overlaysGroup.add(hitMesh);
+
+      // Crisp pinpoint tip sphere
+      const capGeom = new THREE.SphereGeometry(isSelected ? 0.62 : 0.42, 20, 20);
+      const capMat = new THREE.MeshBasicMaterial({ color: tipColor });
       const capMesh = new THREE.Mesh(capGeom, capMat);
       capMesh.userData = { hubId: hub.id };
-      capMesh.position.copy(normal).multiplyScalar(EARTH_RADIUS + pillarH + 0.35);
+      capMesh.position.copy(normal).multiplyScalar(EARTH_RADIUS + stemH + 0.25);
       overlaysGroup.add(capMesh);
 
-      // Ground Ring Beacon
-      const ringGeom = new THREE.RingGeometry(1.15, isSelected ? 2.4 : 1.9, 24);
+      // Delicate ground target ring
+      const ringGeom = new THREE.RingGeometry(
+        isSelected ? 1.05 : 0.68,
+        isSelected ? 1.36 : 0.88,
+        40
+      );
       const ringMat = new THREE.MeshBasicMaterial({
         color: accentColor,
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: isSelected ? 0.92 : 0.65,
+        opacity: isSelected ? 0.9 : 0.56,
       });
       const ringMesh = new THREE.Mesh(ringGeom, ringMat);
       ringMesh.userData = { hubId: hub.id };
-      ringMesh.position.copy(normal).multiplyScalar(EARTH_RADIUS + 0.38);
+      ringMesh.position.copy(normal).multiplyScalar(EARTH_RADIUS + 0.34);
       ringMesh.quaternion.setFromUnitVectors(zAxis, normal);
       overlaysGroup.add(ringMesh);
       pulseRings.push(ringMesh);
@@ -1296,10 +1473,10 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
 
   return (
     <div className={`map-stage monotone-3d-stage theme-${monotoneTheme.toLowerCase()}`}>
-      {/* Standalone Three.js WebGL 3D Globe (Simple Map Tone + Vivid 3D Pillars; Arcs hidden by default) */}
+      {/* Standalone Three.js WebGL 3D Globe (Editorial Cartographic Tone + Precision Needle Beacons) */}
       <div ref={containerRef} className="webgl-globe-host" />
 
-      {/* Vibrant Colorful Bilingual Top-1 Trend Cards & SVG Leader Lines projected live onto 3D Globe */}
+      {/* Editorial Bilingual Top-1 Callout Cards & Hairline Leader Lines projected live onto 3D Globe */}
       {is3DReady && stageSize.w > 0 && projectedCards.length > 0 && (
         <div className="globe-3d-trend-overlay" aria-label="Live 3D global Top 1 trend overlays">
           <svg
@@ -1319,19 +1496,19 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
                     x2={item.cx}
                     y2={item.cy}
                     stroke={theme.color}
-                    strokeOpacity={isSelected ? 0.96 : 0.68}
-                    strokeWidth={isSelected ? 2 : 1.35}
-                    strokeDasharray={isSelected ? undefined : '3 3'}
+                    strokeOpacity={isSelected ? 0.85 : 0.36}
+                    strokeWidth={isSelected ? 1.4 : 1}
                   />
                   <circle
                     cx={item.gx}
                     cy={item.gy}
-                    r={isSelected ? 8 : 5.5}
-                    fill={theme.glow}
+                    r={isSelected ? 7 : 5.5}
+                    fill="none"
                     stroke={theme.color}
-                    strokeWidth="1.25"
+                    strokeOpacity={isSelected ? 0.85 : 0.45}
+                    strokeWidth="1"
                   />
-                  <circle cx={item.gx} cy={item.gy} r={isSelected ? 3.8 : 2.8} fill={theme.color} />
+                  <circle cx={item.gx} cy={item.gy} r={isSelected ? 3.2 : 2.4} fill={theme.color} />
                 </g>
               );
             })}
@@ -1339,6 +1516,7 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
 
           {projectedCards.map((item) => {
             const isSelected = selectedHub?.id === item.hub.id;
+            const catTheme = CATEGORY_THEME[item.hub.dominantCategory] ?? CATEGORY_THEME.BREAKING;
             const styleVars = getTrendStyleVars(item.hub);
             const top = item.hub.topTopic;
             const showDual = Boolean(
@@ -1361,26 +1539,32 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
                 onClick={() => onSelectHub(item.hub)}
               >
                 <div className="onmap-card-head">
-                  <span className="onmap-rank">{copy.top1Badge}</span>
+                  <span className="onmap-cat-dot" style={{ background: catTheme.color }} />
                   <span className="onmap-city">{item.hub.name}</span>
                   <span className="onmap-cc">{item.hub.countryCode}</span>
-                  <span className="onmap-lang-chip">
-                    {top?.sourceLang || item.hub.countryCode}
-                  </span>
+                  <span className="onmap-rank">{copy.top1Badge}</span>
                 </div>
-                {showDual && top ? (
-                  <>
-                    <div className="onmap-orig-line">{top.originalLabel}</div>
-                    <div className="onmap-trans-line">{top.translatedLabel}</div>
-                  </>
-                ) : (
-                  <div className="onmap-trans-line">
-                    {top?.translatedLabel || item.hub.topTrendTitle || item.hub.leadHeadline}
+                <div className="onmap-trans-line">
+                  {top?.translatedLabel || item.hub.topTrendTitle || item.hub.leadHeadline}
+                </div>
+                {showDual && top && (
+                  <div className="onmap-orig-line">
+                    <span className="onmap-orig-lang">{top.sourceLang}</span>
+                    <span>{top.originalLabel}</span>
                   </div>
                 )}
               </button>
             );
           })}
+        </div>
+      )}
+
+      {hoverReadout && (
+        <div className="map-telemetry-pill" aria-live="polite">
+          <span className="telemetry-coords">{formatTelemetryCoords(hoverReadout.lat, hoverReadout.lng)}</span>
+          <span className="telemetry-sep">·</span>
+          <span className="telemetry-country">{hoverReadout.countryName}</span>
+          <span className="telemetry-cc">{hoverReadout.countryCode}</span>
         </div>
       )}
 

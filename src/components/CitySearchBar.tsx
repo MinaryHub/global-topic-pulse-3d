@@ -19,6 +19,7 @@ export const CitySearchBar: React.FC<CitySearchBarProps> = ({ lang, onSelectPlac
   const lastFetchedQueryRef = useRef<string>('');
   const latchedFailedQueryRef = useRef<string | null>(null);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
@@ -26,8 +27,36 @@ export const CitySearchBar: React.FC<CitySearchBarProps> = ({ lang, onSelectPlac
         setOpen(false);
       }
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isEditable =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable);
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        inputRef.current?.focus();
+        inputRef.current?.select();
+        return;
+      }
+      if (!isEditable && e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        inputRef.current?.focus();
+        return;
+      }
+      if (e.key === 'Escape' && document.activeElement === inputRef.current) {
+        setOpen(false);
+        inputRef.current?.blur();
+      }
+    };
     document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, []);
 
   useEffect(() => {
@@ -89,14 +118,16 @@ export const CitySearchBar: React.FC<CitySearchBarProps> = ({ lang, onSelectPlac
     lastFetchedQueryRef.current = `${pred.mainText}:${lang}`;
     setQuery(pred.mainText);
     setOpen(false);
+    inputRef.current?.blur();
     onSelectPlace(pred);
   };
 
   return (
     <div ref={wrapperRef} className="city-search-wrapper">
       <div className="city-search-input-box">
-        <Search size={14} className="search-icon" />
+        <Search size={13} className="search-icon" />
         <input
+          ref={inputRef}
           type="text"
           value={query}
           onChange={(e) => {
@@ -107,7 +138,8 @@ export const CitySearchBar: React.FC<CitySearchBarProps> = ({ lang, onSelectPlac
           placeholder={copy.searchPlaceholder}
           aria-label={copy.searchPlaceholder}
         />
-        {loading && <Loader2 size={14} className="spin-icon" />}
+        {loading && <Loader2 size={13} className="spin-icon search-icon" />}
+        {!query && !loading && <kbd className="search-kbd">/</kbd>}
         {query && !loading && (
           <button
             type="button"
