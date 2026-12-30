@@ -2,6 +2,13 @@
 
 All notable changes to **Global Topic Pulse 3D** are documented in this file following [Semantic Versioning](https://semver.org/).
 
+## [1.5.0] - 2026-12-30
+
+### Changed
+- **Connection Arcs Hidden by Default**: Cross-country topic resonance arcs now start hidden (`OFF`) for a cleaner 3D globe and 2D map, and can be toggled on anytime from the top HUD (`Links` / `연결선`).
+- **On-Map Top `#1` Topic + Right Sidebar `1–10` Ranking**: Each city marker on the 3D globe and 2D map now cleanly displays only its `#1` (`1위`) topic; clicking any city opens a non-blocking **Right Sidebar** showing its ranked **`1–10` (`1위 ~ 10위`)** live topics while keeping the globe interactive.
+- **Native Language (`원어`) + Bilingual Translation (`EN` / `한국어`)**: Fetches each country's authentic local-language news & trends and automatically displays **Original + English** in `EN` mode and **Original + Korean** in `한` mode across both map cards and the Right Sidebar.
+
 ## [1.4.0] - 2026-12-30
 
 ### Changed

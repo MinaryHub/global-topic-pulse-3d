@@ -65,7 +65,7 @@ export default function App() {
   const [regionFilter, setRegionFilter] = useState<RegionGroup>('ALL');
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('ALL');
 
-  const [showArcs, setShowArcs] = useState<boolean>(true);
+  const [showArcs, setShowArcs] = useState<boolean>(false);
   const [isOrbiting, setIsOrbiting] = useState<boolean>(false);
   const [cameraCommand, setCameraCommand] = useState<{
     seq: number;
@@ -236,7 +236,9 @@ export default function App() {
   }, []);
 
   return (
-    <div className={`app-shell theme-${monotoneTheme.toLowerCase()}`}>
+    <div
+      className={`app-shell theme-${monotoneTheme.toLowerCase()} ${selectedHub ? 'sidebar-open' : ''}`}
+    >
       {alertMessage && (
         <div role="alert" className="maps-alert-banner">
           <AlertTriangle size={15} />
@@ -256,7 +258,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Full-Viewport Standalone Key-Free 3D WebGL Globe (Default) / 2D Vector Map + Colorful Trends */}
+      {/* Full-Viewport Standalone Key-Free 3D WebGL Globe (Default) / 2D Vector Map + Top-1 Bilingual Trends */}
       <Globe3DView
         hubs={filteredHubs}
         arcs={pulse?.arcs ?? []}
@@ -268,10 +270,11 @@ export default function App() {
         onViewModeFallback={handleViewModeFallback}
         showArcs={showArcs}
         isOrbiting={isOrbiting}
+        rightSidebarOpen={Boolean(selectedHub)}
         cameraCommand={cameraCommand}
       />
 
-      {/* Minimal Floating Top Command Capsule (No Side Menus) */}
+      {/* Minimal Floating Top Command Capsule */}
       <header className="floating-top-hud">
         <div className="hud-brand">
           <img src="/icon.svg" alt="PULSE 3D icon" className="hud-app-icon" />
@@ -387,16 +390,17 @@ export default function App() {
               >
                 <Orbit size={14} />
               </button>
-              <button
-                type="button"
-                className={`hud-ctrl-btn icon-only ${showArcs ? 'active' : ''}`}
-                onClick={() => setShowArcs((v) => !v)}
-                title={copy.arcsLabel}
-              >
-                <Share2 size={14} />
-              </button>
             </>
           )}
+
+          <button
+            type="button"
+            className={`hud-ctrl-btn icon-only ${showArcs ? 'active' : ''}`}
+            onClick={() => setShowArcs((v) => !v)}
+            title={copy.arcsLabel}
+          >
+            <Share2 size={14} />
+          </button>
 
           <button
             type="button"
@@ -410,7 +414,7 @@ export default function App() {
         </div>
       </header>
 
-      {/* Bottom Compact Floating Trend Dock (Quick Jump Across Regions & Vivid Top Spots) */}
+      {/* Bottom Compact Floating Trend Dock (Quick Jump Across Regions & Top #1 Spots) */}
       <footer className="floating-bottom-dock">
         <div className="dock-regions">
           {REGION_CENTERS.map((r) => (
@@ -433,10 +437,9 @@ export default function App() {
         </div>
 
         <div className="dock-top-trends" aria-label="Top global trends">
-          {filteredHubs.slice(0, 8).map((hub, idx) => {
-            const rank = hub.rank ?? idx + 1;
+          {filteredHubs.slice(0, 8).map((hub) => {
             const isSelected = selectedHub?.id === hub.id;
-            const tag = hub.keywords[0] ? `#${hub.keywords[0]}` : hub.topTrendTitle;
+            const headline = hub.topTopic?.translatedLabel || hub.topTrendTitle;
             const catTheme = CATEGORY_THEME[hub.dominantCategory] ?? CATEGORY_THEME.BREAKING;
             return (
               <button
@@ -454,9 +457,9 @@ export default function App() {
                 onClick={() => void inspectHubOnMap(hub, 'REGIONAL')}
               >
                 <span className="dock-chip-dot" style={{ background: catTheme.color }} />
-                <span className="dock-chip-rank">#{rank}</span>
+                <span className="dock-chip-rank">{copy.top1Badge}</span>
                 <span className="dock-chip-city">{hub.name}</span>
-                <span className="dock-chip-tag">{tag}</span>
+                <span className="dock-chip-tag">{headline}</span>
               </button>
             );
           })}
@@ -474,14 +477,13 @@ export default function App() {
         </div>
       </footer>
 
-      {/* Compact In-Map Floating Trend Popover (Opens on marker click) */}
+      {/* Right Sidebar: Ranked Top 1–10 Live Topics (Original + English / Korean) */}
       <MapTrendPopover
         hub={selectedHub}
         lang={lang}
         loadingDetail={loadingDetail}
         onClose={() => setSelectedHub(null)}
         onZoomToCity3D={(hub) => {
-          setSelectedHub(null);
           setViewMode('3D');
           triggerCamera('CITY_3D', hub.position);
         }}

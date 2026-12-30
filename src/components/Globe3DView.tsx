@@ -21,6 +21,7 @@ interface Globe3DViewProps {
   onViewModeFallback: () => void;
   showArcs: boolean;
   isOrbiting: boolean;
+  rightSidebarOpen?: boolean;
   cameraCommand: {
     seq: number;
     preset: CameraPreset;
@@ -208,12 +209,18 @@ function buildSphericalArcPoints(
   return pts;
 }
 
-function repelProjectedCards(items: ProjectedCard[], width: number, height: number): ProjectedCard[] {
-  const marginX = width < 640 ? 86 : 104;
-  const topBound = width < 640 ? 168 : 94;
+function repelProjectedCards(
+  items: ProjectedCard[],
+  width: number,
+  height: number,
+  rightInset = 0
+): ProjectedCard[] {
+  const marginX = width < 640 ? 92 : 112;
+  const maxRight = Math.max(marginX + 60, width - rightInset - marginX);
+  const topBound = width < 640 ? 228 : 94;
   const bottomBound = height - 78;
-  const boxW = width < 640 ? 156 : 178;
-  const boxH = 66;
+  const boxW = width < 640 ? 168 : 196;
+  const boxH = 74;
 
   for (let iter = 0; iter < 6; iter++) {
     for (let i = 0; i < items.length; i++) {
@@ -238,7 +245,7 @@ function repelProjectedCards(items: ProjectedCard[], width: number, height: numb
       }
     }
     for (const item of items) {
-      item.cx = Math.min(Math.max(item.cx, marginX), width - marginX);
+      item.cx = Math.min(Math.max(item.cx, marginX), maxRight);
       item.cy = Math.min(Math.max(item.cy, topBound), bottomBound);
     }
   }
@@ -281,7 +288,9 @@ interface VectorMap2DProps {
   selectedHub: GlobalHub | null;
   onSelectHub: (hub: GlobalHub) => void;
   monotoneTheme: MonotoneTheme;
+  lang: Lang;
   showArcs: boolean;
+  rightSidebarOpen?: boolean;
   cameraCommand: {
     seq: number;
     preset: CameraPreset;
@@ -295,9 +304,12 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
   selectedHub,
   onSelectHub,
   monotoneTheme,
+  lang,
   showArcs,
+  rightSidebarOpen = false,
   cameraCommand,
 }) => {
+  const copy = UI_COPY[lang];
   const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const viewStateRef = useRef({ centerLng: 16, centerLat: 20, zoom: 1.05 });
@@ -384,7 +396,7 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
     ctx.lineWidth = 0.75;
     ctx.stroke();
 
-    // Vivid 2D Resonance Arcs
+    // Vivid 2D Resonance Arcs (Hidden by default; shown only when toggled on)
     if (showArcs) {
       for (const arc of arcs) {
         const p1 = proj([arc.from.lng, arc.from.lat]);
@@ -407,9 +419,11 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
       }
     }
 
-    // Project hubs for vivid on-map trend cards
-    const marginX = w < 640 ? 86 : 104;
-    const topBound = w < 640 ? 168 : 94;
+    // Project hubs for vivid Top-1 on-map trend cards
+    const rightInset = rightSidebarOpen && w >= 960 ? 434 : 0;
+    const marginX = w < 640 ? 92 : 112;
+    const maxRight = Math.max(marginX + 60, w - rightInset - marginX);
+    const topBound = w < 640 ? 228 : 94;
     const bottomBound = h - 78;
     const nextCards: ProjectedCard[] = [];
 
@@ -423,13 +437,13 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
         rank: hub.rank ?? index + 1,
         gx,
         gy,
-        cx: Math.min(Math.max(gx, marginX), w - marginX),
+        cx: Math.min(Math.max(gx, marginX), maxRight),
         cy: Math.min(Math.max(gy - 42, topBound), bottomBound),
       });
     });
 
-    setProjectedCards(repelProjectedCards(nextCards, w, h));
-  }, [hubs, arcs, monotoneTheme, showArcs, stageSize, renderTick]);
+    setProjectedCards(repelProjectedCards(nextCards, w, h, rightInset));
+  }, [hubs, arcs, monotoneTheme, showArcs, rightSidebarOpen, stageSize, renderTick]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     dragRef.current = { active: true, x: e.clientX, y: e.clientY };
@@ -471,7 +485,7 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
       />
 
       {stageSize.w > 0 && projectedCards.length > 0 && (
-        <div className="globe-3d-trend-overlay" aria-label="Live 2D global trend overlays">
+        <div className="globe-3d-trend-overlay" aria-label="Live 2D global Top 1 trend overlays">
           <svg
             className="globe-leader-svg"
             width={stageSize.w}
@@ -510,6 +524,13 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
           {projectedCards.map((item) => {
             const isSelected = selectedHub?.id === item.hub.id;
             const styleVars = getTrendStyleVars(item.hub);
+            const top = item.hub.topTopic;
+            const showDual = Boolean(
+              top?.isTranslated &&
+                top.originalLabel &&
+                top.translatedLabel &&
+                top.originalLabel !== top.translatedLabel
+            );
             return (
               <button
                 key={`card2d-${item.hub.id}`}
@@ -524,21 +545,21 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
                 onClick={() => onSelectHub(item.hub)}
               >
                 <div className="onmap-card-head">
-                  <span className="onmap-rank">#{item.rank}</span>
+                  <span className="onmap-rank">{copy.top1Badge}</span>
                   <span className="onmap-city">{item.hub.name}</span>
                   <span className="onmap-cc">{item.hub.countryCode}</span>
-                  <span className="onmap-score">{item.hub.buzzScore}</span>
+                  <span className="onmap-lang-chip">
+                    {top?.sourceLang || item.hub.countryCode}
+                  </span>
                 </div>
-                <div className="onmap-trend-headline">
-                  {item.hub.topTrendTitle || item.hub.leadHeadline}
-                </div>
-                {item.hub.keywords.length > 0 && (
-                  <div className="onmap-tags-row">
-                    {item.hub.keywords.slice(0, 2).map((kw) => (
-                      <span key={kw} className="onmap-tag">
-                        #{kw}
-                      </span>
-                    ))}
+                {showDual && top ? (
+                  <>
+                    <div className="onmap-orig-line">{top.originalLabel}</div>
+                    <div className="onmap-trans-line">{top.translatedLabel}</div>
+                  </>
+                ) : (
+                  <div className="onmap-trans-line">
+                    {top?.translatedLabel || item.hub.topTrendTitle || item.hub.leadHeadline}
                   </div>
                 )}
               </button>
@@ -564,6 +585,7 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
   onViewModeFallback,
   showArcs,
   isOrbiting,
+  rightSidebarOpen = false,
   cameraCommand,
 }) => {
   const copy = UI_COPY[lang];
@@ -571,8 +593,10 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const hubsRef = useRef<GlobalHub[]>(hubs);
   const isOrbitingRef = useRef<boolean>(isOrbiting);
+  const rightSidebarOpenRef = useRef<boolean>(rightSidebarOpen);
   hubsRef.current = hubs;
   isOrbitingRef.current = isOrbiting;
+  rightSidebarOpenRef.current = rightSidebarOpen;
 
   const sceneRefs = useRef<{
     scene: THREE.Scene;
@@ -825,19 +849,25 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
 
       renderer.render(scene, camera);
 
-      // Recompute 2D screen positions of trend cards only when camera/viewport/hubs change
+      // Recompute 2D screen positions of Top-1 trend cards only when camera/viewport/sidebar/hubs change
       const curW = host.clientWidth;
       const curH = host.clientHeight;
       const curHubs = hubsRef.current;
+      const sidebarFlag = rightSidebarOpenRef.current ? 1 : 0;
       const hubIdsSig = curHubs
-        .map((h) => `${h.id}:${h.name}:${h.rank ?? ''}:${h.buzzScore}:${h.topTrendTitle}`)
+        .map(
+          (h) =>
+            `${h.id}:${h.name}:${h.topTopic?.originalLabel || ''}:${h.topTopic?.translatedLabel || h.topTrendTitle}:${h.topTopic?.sourceLang || ''}`
+        )
         .join(',');
-      const sig = `${st.lat.toFixed(3)}|${st.lng.toFixed(3)}|${st.distance.toFixed(1)}|${curW}x${curH}|${hubIdsSig}`;
+      const sig = `${st.lat.toFixed(3)}|${st.lng.toFixed(3)}|${st.distance.toFixed(1)}|${curW}x${curH}|sb=${sidebarFlag}|${hubIdsSig}`;
 
       if (sig !== lastProjSig && curW >= 40 && curH >= 40) {
         lastProjSig = sig;
-        const marginX = curW < 640 ? 86 : 104;
-        const topBound = curW < 640 ? 168 : 94;
+        const rightInset = rightSidebarOpenRef.current && curW >= 960 ? 434 : 0;
+        const marginX = curW < 640 ? 92 : 112;
+        const maxRight = Math.max(marginX + 60, curW - rightInset - marginX);
+        const topBound = curW < 640 ? 228 : 94;
         const bottomBound = curH - 78;
         const visible: ProjectedCard[] = [];
 
@@ -867,12 +897,12 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
             rank,
             gx,
             gy,
-            cx: Math.min(Math.max(ex, marginX), curW - marginX),
+            cx: Math.min(Math.max(ex, marginX), maxRight),
             cy: Math.min(Math.max(ey - 22, topBound), bottomBound),
           });
         });
 
-        setProjectedCards(repelProjectedCards(visible, curW, curH));
+        setProjectedCards(repelProjectedCards(visible, curW, curH, rightInset));
       }
 
       rafId = window.requestAnimationFrame(animate);
@@ -1040,7 +1070,9 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
         selectedHub={selectedHub}
         onSelectHub={onSelectHub}
         monotoneTheme={monotoneTheme}
+        lang={lang}
         showArcs={showArcs}
+        rightSidebarOpen={rightSidebarOpen}
         cameraCommand={cameraCommand}
       />
     );
@@ -1048,12 +1080,12 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
 
   return (
     <div className={`map-stage monotone-3d-stage theme-${monotoneTheme.toLowerCase()}`}>
-      {/* Standalone Three.js WebGL 3D Globe (Simple Map Tone + Vivid 3D Pillars & Arcs) */}
+      {/* Standalone Three.js WebGL 3D Globe (Simple Map Tone + Vivid 3D Pillars; Arcs hidden by default) */}
       <div ref={containerRef} className="webgl-globe-host" />
 
-      {/* Vibrant Colorful HTML Trend Cards & SVG Leader Lines projected live onto 3D Globe */}
+      {/* Vibrant Colorful Bilingual Top-1 Trend Cards & SVG Leader Lines projected live onto 3D Globe */}
       {is3DReady && stageSize.w > 0 && projectedCards.length > 0 && (
-        <div className="globe-3d-trend-overlay" aria-label="Live 3D global trend overlays">
+        <div className="globe-3d-trend-overlay" aria-label="Live 3D global Top 1 trend overlays">
           <svg
             className="globe-leader-svg"
             width={stageSize.w}
@@ -1092,6 +1124,13 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
           {projectedCards.map((item) => {
             const isSelected = selectedHub?.id === item.hub.id;
             const styleVars = getTrendStyleVars(item.hub);
+            const top = item.hub.topTopic;
+            const showDual = Boolean(
+              top?.isTranslated &&
+                top.originalLabel &&
+                top.translatedLabel &&
+                top.originalLabel !== top.translatedLabel
+            );
             return (
               <button
                 key={`card3d-${item.hub.id}`}
@@ -1106,21 +1145,21 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
                 onClick={() => onSelectHub(item.hub)}
               >
                 <div className="onmap-card-head">
-                  <span className="onmap-rank">#{item.rank}</span>
+                  <span className="onmap-rank">{copy.top1Badge}</span>
                   <span className="onmap-city">{item.hub.name}</span>
                   <span className="onmap-cc">{item.hub.countryCode}</span>
-                  <span className="onmap-score">{item.hub.buzzScore}</span>
+                  <span className="onmap-lang-chip">
+                    {top?.sourceLang || item.hub.countryCode}
+                  </span>
                 </div>
-                <div className="onmap-trend-headline">
-                  {item.hub.topTrendTitle || item.hub.leadHeadline}
-                </div>
-                {item.hub.keywords.length > 0 && (
-                  <div className="onmap-tags-row">
-                    {item.hub.keywords.slice(0, 2).map((kw) => (
-                      <span key={kw} className="onmap-tag">
-                        #{kw}
-                      </span>
-                    ))}
+                {showDual && top ? (
+                  <>
+                    <div className="onmap-orig-line">{top.originalLabel}</div>
+                    <div className="onmap-trans-line">{top.translatedLabel}</div>
+                  </>
+                ) : (
+                  <div className="onmap-trans-line">
+                    {top?.translatedLabel || item.hub.topTrendTitle || item.hub.leadHeadline}
                   </div>
                 )}
               </button>

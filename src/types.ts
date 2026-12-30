@@ -10,7 +10,12 @@ export type RegionGroup = 'ALL' | 'APAC' | 'EUR' | 'AMER_N' | 'AMER_S' | 'MEA' |
 
 export interface TopicItem {
   id: string;
+  rank?: number;
   title: string;
+  originalTitle: string;
+  translatedTitle: string;
+  sourceLang: string;
+  isTranslated: boolean;
   keyword?: string;
   traffic?: string;
   publisher: string;
@@ -21,6 +26,23 @@ export interface TopicItem {
   category: TopicCategory;
   engagement?: number;
   tags?: string[];
+}
+
+export interface TopTopicSummary {
+  rank: number;
+  id: string;
+  originalLabel: string;
+  translatedLabel: string;
+  originalTitle: string;
+  translatedTitle: string;
+  sourceLang: string;
+  isTranslated: boolean;
+  category: TopicCategory;
+  sourceType: TopicSourceType;
+  platform: string;
+  publisher: string;
+  url: string;
+  publishedAt: string;
 }
 
 export interface WeatherSnapshot {
@@ -54,6 +76,8 @@ export interface GlobalHub {
   dominantCategory: TopicCategory;
   leadHeadline: string;
   topTrendTitle: string;
+  topTopic?: TopTopicSummary | null;
+  topTopics?: TopicItem[];
   keywords: string[];
   counts: {
     news: number;
