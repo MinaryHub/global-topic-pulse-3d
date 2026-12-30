@@ -15,7 +15,7 @@ import { Globe3DView, type CameraPreset } from './components/Globe3DView';
 import { CitySearchBar } from './components/CitySearchBar';
 import { MapTrendPopover } from './components/TopicDetailDrawer';
 import { VersionModal } from './components/VersionModal';
-import { UI_COPY } from './i18n';
+import { CATEGORY_THEME, UI_COPY } from './i18n';
 import type {
   GlobalHub,
   Lang,
@@ -44,7 +44,7 @@ export default function App() {
   const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
   const mapId = import.meta.env.VITE_GOOGLE_MAPS_MAP_ID || 'DEMO_MAP_ID';
 
-  // English is the default language; support ?lang=ko URL override for quick sharing/testing
+  // English is the default language; support ?lang=ko URL override
   const [lang, setLang] = useState<Lang>(() => {
     const param = new URLSearchParams(window.location.search).get('lang');
     return param === 'ko' ? 'ko' : 'en';
@@ -52,6 +52,7 @@ export default function App() {
   const copy = UI_COPY[lang];
 
   const [monotoneTheme, setMonotoneTheme] = useState<MonotoneTheme>('DARK');
+  // 3D Globe is always the default view mode unless ?view=2d is explicitly passed
   const [viewMode, setViewMode] = useState<'3D' | '2D'>(() => {
     const m = new URLSearchParams(window.location.search).get('view');
     return m === '2d' ? '2D' : '3D';
@@ -81,8 +82,8 @@ export default function App() {
     document.documentElement.lang = lang;
     document.title =
       lang === 'ko'
-        ? '펄스 3D — 전 세계 실시간 트렌드 모노톤 지도'
-        : 'PULSE 3D — Real-Time Global Trends Map';
+        ? '펄스 3D — 전 세계 실시간 트렌드 3D 지도'
+        : 'PULSE 3D — Real-Time Global Trends 3D Map';
   }, [lang]);
 
   useEffect(() => {
@@ -140,12 +141,10 @@ export default function App() {
     []
   );
 
-  // Reload live feeds whenever language changes (EN default <-> KO)
   useEffect(() => {
     void loadPulse(lang);
   }, [lang, loadPulse]);
 
-  // Auto-refresh every 45 seconds
   useEffect(() => {
     const timer = window.setInterval(() => {
       void loadPulse(lang);
@@ -181,7 +180,6 @@ export default function App() {
     [lang, triggerCamera, copy.networkError]
   );
 
-  // Refresh open popover if user toggles EN <-> KO while inspecting a city
   useEffect(() => {
     if (!selectedHub) return;
     void inspectHubOnMap(selectedHub, 'REGIONAL');
@@ -202,6 +200,7 @@ export default function App() {
         }
         setCustomHubs((prev) => [detail, ...prev.filter((h) => h.placeId !== detail.placeId)]);
         setSelectedHub(detail);
+        setViewMode('3D');
         triggerCamera('CITY_3D', detail.position);
       } catch {
         setAlertMessage(copy.networkError);
@@ -241,7 +240,6 @@ export default function App() {
 
   return (
     <div className={`app-shell theme-${monotoneTheme.toLowerCase()}`}>
-      {/* Accessible role="alert" banner for Maps / network errors */}
       {(!apiKey || alertMessage) && (
         <div role="alert" className="maps-alert-banner">
           <AlertTriangle size={15} />
@@ -263,7 +261,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Full-Viewport Monotone 3D Globe / 2D Map Stage (Zero Sidebars) */}
+      {/* Full-Viewport Simple-Tone 3D Globe (Default) / 2D Map Stage + Colorful Trends */}
       {apiKey ? (
         <APIProvider
           key={`gmp-${lang}`}
@@ -319,18 +317,39 @@ export default function App() {
           onError={(msg) => setAlertMessage(msg)}
         />
 
-        {/* Inline Category Pills */}
+        {/* Inline Category Pills with Vivid Category Accent Dots */}
         <div className="hud-category-group" role="group" aria-label="Topic categories">
-          {CATEGORY_KEYS.map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              className={`hud-pill ${categoryFilter === cat ? 'active' : ''}`}
-              onClick={() => setCategoryFilter(cat)}
-            >
-              {copy.categories[cat]}
-            </button>
-          ))}
+          {CATEGORY_KEYS.map((cat) => {
+            const isActive = categoryFilter === cat;
+            const catTheme = cat !== 'ALL' ? CATEGORY_THEME[cat] : null;
+            return (
+              <button
+                key={cat}
+                type="button"
+                className={`hud-pill ${isActive ? 'active' : ''}`}
+                style={
+                  isActive && catTheme
+                    ? {
+                        background: catTheme.color,
+                        color: catTheme.textOnFill,
+                        boxShadow: `0 0 14px ${catTheme.glow}`,
+                      }
+                    : undefined
+                }
+                onClick={() => setCategoryFilter(cat)}
+              >
+                {catTheme && (
+                  <span
+                    className="hud-cat-dot"
+                    style={{
+                      background: isActive ? catTheme.textOnFill : catTheme.color,
+                    }}
+                  />
+                )}
+                <span>{copy.categories[cat]}</span>
+              </button>
+            );
+          })}
         </div>
 
         {/* Map & Language Controls */}
@@ -349,7 +368,7 @@ export default function App() {
 
           <button
             type="button"
-            className="hud-ctrl-btn"
+            className={`hud-ctrl-btn ${viewMode === '3D' ? 'active' : ''}`}
             onClick={() => setViewMode((m) => (m === '3D' ? '2D' : '3D'))}
             title="Toggle 3D Globe / 2D Map"
           >
@@ -361,7 +380,7 @@ export default function App() {
             type="button"
             className="hud-ctrl-btn"
             onClick={() => setMonotoneTheme((t) => (t === 'DARK' ? 'SILVER' : 'DARK'))}
-            title="Switch Monotone Contrast"
+            title="Switch Simple Map Tone"
           >
             <Contrast size={14} />
             <span>{monotoneTheme === 'DARK' ? copy.toneDark : copy.toneSilver}</span>
@@ -372,7 +391,7 @@ export default function App() {
               <button
                 type="button"
                 className="hud-ctrl-btn icon-only"
-                onClick={() => triggerCamera('ORBIT', { lat: 24.0, lng: 15.0 })}
+                onClick={() => triggerCamera('ORBIT', { lat: 25.0, lng: 122.0 })}
                 title={copy.orbitView}
               >
                 <Compass size={14} />
@@ -408,7 +427,7 @@ export default function App() {
         </div>
       </header>
 
-      {/* Bottom Compact Floating Trend Dock (Quick Jump Across Regions & Top Spots — Zero Side Menus) */}
+      {/* Bottom Compact Floating Trend Dock (Quick Jump Across Regions & Vivid Top Spots) */}
       <footer className="floating-bottom-dock">
         <div className="dock-regions">
           {REGION_CENTERS.map((r) => (
@@ -419,7 +438,7 @@ export default function App() {
               onClick={() => {
                 setRegionFilter(r.id);
                 if (r.id === 'ALL') {
-                  triggerCamera('ORBIT', { lat: 24.0, lng: 15.0 });
+                  triggerCamera('ORBIT', { lat: 25.0, lng: 122.0 });
                 } else if (r.center) {
                   triggerCamera('REGIONAL', r.center);
                 }
@@ -435,13 +454,23 @@ export default function App() {
             const rank = hub.rank ?? idx + 1;
             const isSelected = selectedHub?.id === hub.id;
             const tag = hub.keywords[0] ? `#${hub.keywords[0]}` : hub.topTrendTitle;
+            const catTheme = CATEGORY_THEME[hub.dominantCategory] ?? CATEGORY_THEME.BREAKING;
             return (
               <button
                 key={hub.id}
                 type="button"
                 className={`dock-trend-chip ${isSelected ? 'active' : ''}`}
+                style={
+                  {
+                    '--trend-color': catTheme.color,
+                    '--trend-bg': catTheme.bg,
+                    '--trend-border': catTheme.border,
+                    '--trend-text-on-fill': catTheme.textOnFill,
+                  } as React.CSSProperties
+                }
                 onClick={() => void inspectHubOnMap(hub, 'REGIONAL')}
               >
+                <span className="dock-chip-dot" style={{ background: catTheme.color }} />
                 <span className="dock-chip-rank">#{rank}</span>
                 <span className="dock-chip-city">{hub.name}</span>
                 <span className="dock-chip-tag">{tag}</span>
@@ -476,6 +505,7 @@ export default function App() {
         onClose={() => setSelectedHub(null)}
         onZoomToCity3D={(hub) => {
           setSelectedHub(null);
+          setViewMode('3D');
           triggerCamera('CITY_3D', hub.position);
         }}
         onRefreshHub={(hub) => void inspectHubOnMap(hub, 'REGIONAL')}

@@ -2,6 +2,12 @@
 
 All notable changes to **Global Topic Pulse 3D** are documented in this file following [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-12-29
+
+### Changed
+- **Simple-Tone Map + Vibrant Trend Colors**: Isolated calm slate/light tone strictly to the 3D Globe and 2D Map surfaces while rendering all live trend cards, leader lines, category dots, and news/SNS/surge badges in vivid category colors.
+- **Default 3D Globe Startup**: Fixed `Map3DElement` initialization (`defaultLabelsDisabled` removed) so the Photorealistic 3D Globe always starts by default, paired with a real-time 3D-to-2D projected HTML trend overlay with collision avoidance.
+
 ## [1.1.0] - 2026-12-29
 
 ### Added

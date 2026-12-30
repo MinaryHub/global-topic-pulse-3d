@@ -1,7 +1,7 @@
 {
   "name": "global-topic-pulse-3d",
-  "version": "1.1.0",
-  "description": "Real-time global news, search trends, and SNS pulse visualized directly on a monotone 3D globe and map.",
+  "version": "1.2.0",
+  "description": "Real-time global news, search trends, and SNS pulse visualized in vivid color directly over a simple-tone 3D globe and map.",
   "private": true,
   "type": "module",
   "scripts": {

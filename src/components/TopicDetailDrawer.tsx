@@ -11,7 +11,7 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react';
-import { formatRelativeTime, UI_COPY } from '../i18n';
+import { CATEGORY_THEME, formatRelativeTime, SOURCE_BADGE_THEME, UI_COPY } from '../i18n';
 import type { GlobalHub, Lang, TopicItem } from '../types';
 
 interface MapTrendPopoverProps {
@@ -81,11 +81,20 @@ export const MapTrendPopover: React.FC<MapTrendPopoverProps> = ({
   if (!hub) return null;
 
   const localTime = formatLocalClock(hub.weather?.timeZoneId, lang);
+  const catTheme = CATEGORY_THEME[hub.dominantCategory] ?? CATEGORY_THEME.BREAKING;
+  const popoverStyleVars = {
+    '--trend-color': catTheme.color,
+    '--trend-bg': catTheme.bg,
+    '--trend-border': catTheme.border,
+    '--trend-glow': catTheme.glow,
+    '--trend-text-on-fill': catTheme.textOnFill,
+  } as React.CSSProperties;
 
   return (
     <div className="popover-backdrop" onClick={onClose}>
       <section
         className="inmap-trend-popover"
+        style={popoverStyleVars}
         onClick={(e) => e.stopPropagation()}
         aria-label={`${hub.name} live trends`}
       >
@@ -157,7 +166,7 @@ export const MapTrendPopover: React.FC<MapTrendPopoverProps> = ({
         {hub.keywords.length > 0 && (
           <div className="popover-keywords">
             {hub.keywords.map((kw) => (
-              <span key={kw} className="mono-tag">
+              <span key={kw} className="trend-keyword-tag">
                 #{kw}
               </span>
             ))}
@@ -215,25 +224,37 @@ export const MapTrendPopover: React.FC<MapTrendPopoverProps> = ({
             <div className="popover-hint">{copy.emptyTab}</div>
           )}
 
-          {items.map((item) => (
-            <a
-              key={item.id}
-              href={item.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="popover-item"
-            >
-              <div className="popover-item-top">
-                <span className="popover-source-tag">{item.platform}</span>
-                <span className="popover-age">{formatRelativeTime(item.publishedAt, lang)}</span>
-              </div>
-              <div className="popover-item-title">{item.title}</div>
-              <div className="popover-item-foot">
-                <span>{item.publisher}</span>
-                <ExternalLink size={11} />
-              </div>
-            </a>
-          ))}
+          {items.map((item) => {
+            const srcTheme = SOURCE_BADGE_THEME[item.sourceType] ?? SOURCE_BADGE_THEME.NEWS;
+            return (
+              <a
+                key={item.id}
+                href={item.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="popover-item"
+              >
+                <div className="popover-item-top">
+                  <span
+                    className="popover-source-tag"
+                    style={{
+                      color: srcTheme.color,
+                      background: srcTheme.bg,
+                      borderColor: srcTheme.border,
+                    }}
+                  >
+                    {item.platform}
+                  </span>
+                  <span className="popover-age">{formatRelativeTime(item.publishedAt, lang)}</span>
+                </div>
+                <div className="popover-item-title">{item.title}</div>
+                <div className="popover-item-foot">
+                  <span>{item.publisher}</span>
+                  <ExternalLink size={11} />
+                </div>
+              </a>
+            );
+          })}
         </div>
       </section>
     </div>

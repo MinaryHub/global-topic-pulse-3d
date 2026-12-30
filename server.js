@@ -11,9 +11,22 @@ try {
 }
 
 const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf-8'));
-const APP_VERSION = pkg.version || '1.1.0';
+const APP_VERSION = pkg.version || '1.2.0';
 
 const RELEASE_HISTORY = [
+  {
+    version: '1.2.0',
+    date: '2026-12-29',
+    tag: 'v1.2.0',
+    highlightsEn: [
+      'Simple muted slate/light map tone isolated strictly to the map surface while trends shine in vivid category colors',
+      'Fixed default 3D Globe startup (Map3DElement) with real-time 3D-projected colorful trend cards and leader lines',
+    ],
+    highlightsKo: [
+      '지도에만 심플한 슬레이트/라이트 톤을 적용하고 트렌드 카드·배지·연결선에 선명한 카테고리 색상 적용',
+      '3D 지구본(Map3DElement) 기본 실행 수정 및 실시간 3D-2D 투영 컬러 트렌드 카드 오버레이 구현',
+    ],
+  },
   {
     version: '1.1.0',
     date: '2026-12-29',
@@ -627,6 +640,12 @@ async function fetchGlobalMastodonTrends() {
   }
 }
 
+function formatQuotaError(lang = 'en') {
+  return lang === 'ko'
+    ? '무료 Starter Tier Maps 데모 키의 일일 장소 조회 한도에 도달했습니다(24시간마다 초기화). 한도 제한 없이 사용하려면 프로젝트를 업그레이드해 주세요.'
+    : 'Daily Starter Tier Maps Demo Key lookup limit reached (resets every 24h). Upgrade the project to lift daily demo limits.';
+}
+
 async function resolveLocationViaGmp(queryKey, textQuery, lang = 'en', forceRetry = false) {
   const apiKey = process.env.GOOGLE_MAPS_API_KEY;
   if (!apiKey) {
@@ -671,7 +690,10 @@ async function resolveLocationViaGmp(queryKey, textQuery, lang = 'en', forceRetr
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
       const errObj = {
-        error: data?.error?.message || `Google Maps Places API error (${resp.status})`,
+        error:
+          resp.status === 429
+            ? formatQuotaError(lang)
+            : data?.error?.message || `Google Maps Places API error (${resp.status})`,
         status: resp.status,
       };
       if (resp.status === 429 || resp.status === 403 || resp.status === 400) {
@@ -760,7 +782,10 @@ async function resolvePlaceByIdViaGmp(placeId, sessionToken, lang = 'en', forceR
     const p = await resp.json().catch(() => ({}));
     if (!resp.ok) {
       const errObj = {
-        error: p?.error?.message || `Google Maps Place Details error (${resp.status})`,
+        error:
+          resp.status === 429
+            ? formatQuotaError(lang)
+            : p?.error?.message || `Google Maps Place Details error (${resp.status})`,
         status: resp.status,
       };
       if (resp.status === 429 || resp.status === 403 || resp.status === 400) {
@@ -1165,9 +1190,12 @@ app.post('/api/places/autocomplete', async (req, res) => {
 
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
-      return res
-        .status(resp.status)
-        .json({ error: data?.error?.message || `Autocomplete error (${resp.status})` });
+      return res.status(resp.status).json({
+        error:
+          resp.status === 429
+            ? formatQuotaError(lang)
+            : data?.error?.message || `Autocomplete error (${resp.status})`,
+      });
     }
     return res.json(data);
   } catch {

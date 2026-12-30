@@ -1,4 +1,68 @@
-import type { Lang, RegionGroup, TopicCategory } from './types';
+import type { Lang, RegionGroup, TopicCategory, TopicSourceType } from './types';
+
+export interface CategoryColorTheme {
+  color: string;
+  bg: string;
+  border: string;
+  glow: string;
+  textOnFill: string;
+}
+
+export const CATEGORY_THEME: Record<TopicCategory, CategoryColorTheme> = {
+  BREAKING: {
+    color: '#38bdf8',
+    bg: 'rgba(56, 189, 248, 0.16)',
+    border: 'rgba(56, 189, 248, 0.72)',
+    glow: 'rgba(56, 189, 248, 0.30)',
+    textOnFill: '#031322',
+  },
+  SNS: {
+    color: '#f472b6',
+    bg: 'rgba(244, 114, 182, 0.16)',
+    border: 'rgba(244, 114, 182, 0.72)',
+    glow: 'rgba(244, 114, 182, 0.30)',
+    textOnFill: '#240515',
+  },
+  TECH: {
+    color: '#34d399',
+    bg: 'rgba(52, 211, 153, 0.16)',
+    border: 'rgba(52, 211, 153, 0.72)',
+    glow: 'rgba(52, 211, 153, 0.30)',
+    textOnFill: '#022015',
+  },
+  ECONOMY: {
+    color: '#fbbf24',
+    bg: 'rgba(251, 191, 36, 0.16)',
+    border: 'rgba(251, 191, 36, 0.72)',
+    glow: 'rgba(251, 191, 36, 0.30)',
+    textOnFill: '#231602',
+  },
+  CULTURE: {
+    color: '#a78bfa',
+    bg: 'rgba(167, 139, 250, 0.16)',
+    border: 'rgba(167, 139, 250, 0.72)',
+    glow: 'rgba(167, 139, 250, 0.30)',
+    textOnFill: '#130726',
+  },
+};
+
+export const SOURCE_BADGE_THEME: Record<TopicSourceType, { color: string; bg: string; border: string }> = {
+  NEWS: {
+    color: '#38bdf8',
+    bg: 'rgba(56, 189, 248, 0.16)',
+    border: 'rgba(56, 189, 248, 0.45)',
+  },
+  SNS: {
+    color: '#f472b6',
+    bg: 'rgba(244, 114, 182, 0.16)',
+    border: 'rgba(244, 114, 182, 0.45)',
+  },
+  TREND: {
+    color: '#fb923c',
+    bg: 'rgba(251, 146, 60, 0.18)',
+    border: 'rgba(251, 146, 60, 0.48)',
+  },
+};
 
 export const UI_COPY = {
   en: {
@@ -13,8 +77,9 @@ export const UI_COPY = {
     citySkyline: '3D Skyline',
     autoOrbit: 'Orbit',
     arcsLabel: 'Links',
-    toneDark: 'Obsidian',
-    toneSilver: 'Silver',
+    toneDark: 'Slate',
+    toneSilver: 'Light',
+    globeLoading: 'Initializing 3D Globe…',
     refresh: 'Refresh',
     liveSyncing: 'Syncing live feeds…',
     spotsActive: (hubs: number, items: number) => `${hubs} cities · ${items} live signals`,
@@ -24,7 +89,7 @@ export const UI_COPY = {
     missingKey: 'Missing VITE_GOOGLE_MAPS_API_KEY. Configure a restricted Client Key.',
     authFailure: 'Google Maps authentication failed (gm_authFailure). Check key restrictions.',
     networkError: 'Unable to reach live global trend server.',
-    webglFallback: 'WebGL2 3D acceleration is unavailable in this browser; switched to Monotone 2D Map.',
+    webglFallback: 'WebGL2 3D acceleration is unavailable in this browser; switched to 2D Map.',
     modalLocalTime: 'Local',
     modalPulse: 'Trend Index',
     modalFly3D: 'Zoom to 3D City',
@@ -69,8 +134,9 @@ export const UI_COPY = {
     citySkyline: '3D 도시뷰',
     autoOrbit: '자동 회전',
     arcsLabel: '연결선',
-    toneDark: '다크 모노',
-    toneSilver: '실버 모노',
+    toneDark: '슬레이트',
+    toneSilver: '라이트',
+    globeLoading: '3D 지구본 초기화 중…',
     refresh: '새로고침',
     liveSyncing: '실시간 트렌드 동기화 중…',
     spotsActive: (hubs: number, items: number) => `${hubs}개 거점 · 실시간 ${items}건`,
@@ -80,7 +146,7 @@ export const UI_COPY = {
     missingKey: 'VITE_GOOGLE_MAPS_API_KEY가 설정되어 있지 않습니다.',
     authFailure: 'Google Maps 인증 오류(gm_authFailure)가 발생했습니다.',
     networkError: '실시간 글로벌 트렌드 서버와 통신할 수 없습니다.',
-    webglFallback: '현재 브라우저에서 WebGL2 3D 가속을 사용할 수 없어 모노톤 2D 지도로 전환되었습니다.',
+    webglFallback: '현재 브라우저에서 WebGL2 3D 가속을 사용할 수 없어 2D 지도로 전환되었습니다.',
     modalLocalTime: '현지',
     modalPulse: '트렌드 지수',
     modalFly3D: '3D 도시 밀착 뷰',
