@@ -10,15 +10,28 @@ try {
   if (err?.code !== 'ENOENT') throw err;
 }
 
-let pkg = { name: 'global-topic-pulse-3d', version: '1.5.0' };
+let pkg = { name: 'global-topic-pulse-3d', version: '1.5.1' };
 try {
   pkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf-8'));
 } catch {
   // Fallback in Vercel serverless bundles if package.json is outside __dirname
 }
-const APP_VERSION = pkg.version || '1.5.0';
+const APP_VERSION = pkg.version || '1.5.1';
 
 const RELEASE_HISTORY = [
+  {
+    version: '1.5.1',
+    date: '2026-12-30',
+    tag: 'v1.5.1',
+    highlightsEn: [
+      'Added direct country surface & 3D pillar click selection across both 3D Globe and 2D Vector Map',
+      'Fixed previous country news lingering on country switch with synchronous reset, request cancellation, and 75+ country local news editions',
+    ],
+    highlightsKo: [
+      '3D 지구본·2D 벡터 지도에서 국가 영역 및 3D 기둥 직접 클릭 선택 기능 추가',
+      '국가 전환 시 이전 국가의 주요 뉴스가 남지 않도록 즉시 초기화·요청 취소 및 75개국 이상 현지 뉴스 에디션 적용',
+    ],
+  },
   {
     version: '1.5.0',
     date: '2026-12-30',
@@ -133,11 +146,93 @@ const LOCAL_NEWS_EDITION_BY_CC = {
   SG: { hl: 'en-SG', gl: 'SG', ceid: 'SG:en', langHint: 'en' },
   ZA: { hl: 'en-ZA', gl: 'ZA', ceid: 'ZA:en', langHint: 'en' },
   US: { hl: 'en-US', gl: 'US', ceid: 'US:en', langHint: 'en' },
+  TH: { hl: 'th', gl: 'TH', ceid: 'TH:th', langHint: 'th' },
+  VN: { hl: 'vi', gl: 'VN', ceid: 'VN:vi', langHint: 'vi' },
+  ID: { hl: 'id', gl: 'ID', ceid: 'ID:id', langHint: 'id' },
+  PH: { hl: 'en-PH', gl: 'PH', ceid: 'PH:en', langHint: 'en' },
+  MY: { hl: 'ms', gl: 'MY', ceid: 'MY:ms', langHint: 'ms' },
+  NZ: { hl: 'en-NZ', gl: 'NZ', ceid: 'NZ:en', langHint: 'en' },
+  RU: { hl: 'ru', gl: 'RU', ceid: 'RU:ru', langHint: 'ru' },
+  UA: { hl: 'uk', gl: 'UA', ceid: 'UA:uk', langHint: 'uk' },
+  PL: { hl: 'pl', gl: 'PL', ceid: 'PL:pl', langHint: 'pl' },
+  NL: { hl: 'nl', gl: 'NL', ceid: 'NL:nl', langHint: 'nl' },
+  BE: { hl: 'fr', gl: 'BE', ceid: 'BE:fr', langHint: 'fr' },
+  CH: { hl: 'de', gl: 'CH', ceid: 'CH:de', langHint: 'de' },
+  AT: { hl: 'de', gl: 'AT', ceid: 'AT:de', langHint: 'de' },
+  SE: { hl: 'sv', gl: 'SE', ceid: 'SE:sv', langHint: 'sv' },
+  NO: { hl: 'no', gl: 'NO', ceid: 'NO:no', langHint: 'no' },
+  DK: { hl: 'da', gl: 'DK', ceid: 'DK:da', langHint: 'da' },
+  FI: { hl: 'fi', gl: 'FI', ceid: 'FI:fi', langHint: 'fi' },
+  IE: { hl: 'en-IE', gl: 'IE', ceid: 'IE:en', langHint: 'en' },
+  PT: { hl: 'pt-PT', gl: 'PT', ceid: 'PT:pt-150', langHint: 'pt' },
+  GR: { hl: 'el', gl: 'GR', ceid: 'GR:el', langHint: 'el' },
+  CZ: { hl: 'cs', gl: 'CZ', ceid: 'CZ:cs', langHint: 'cs' },
+  HU: { hl: 'hu', gl: 'HU', ceid: 'HU:hu', langHint: 'hu' },
+  RO: { hl: 'ro', gl: 'RO', ceid: 'RO:ro', langHint: 'ro' },
+  BG: { hl: 'bg', gl: 'BG', ceid: 'BG:bg', langHint: 'bg' },
+  RS: { hl: 'sr', gl: 'RS', ceid: 'RS:sr', langHint: 'sr' },
+  HR: { hl: 'hr', gl: 'HR', ceid: 'HR:hr', langHint: 'hr' },
+  SK: { hl: 'sk', gl: 'SK', ceid: 'SK:sk', langHint: 'sk' },
+  SI: { hl: 'sl', gl: 'SI', ceid: 'SI:sl', langHint: 'sl' },
+  LT: { hl: 'lt', gl: 'LT', ceid: 'LT:lt', langHint: 'lt' },
+  LV: { hl: 'lv', gl: 'LV', ceid: 'LV:lv', langHint: 'lv' },
+  EE: { hl: 'et', gl: 'EE', ceid: 'EE:et', langHint: 'et' },
+  IL: { hl: 'he', gl: 'IL', ceid: 'IL:he', langHint: 'he' },
+  SA: { hl: 'ar', gl: 'SA', ceid: 'SA:ar', langHint: 'ar' },
+  EG: { hl: 'ar', gl: 'EG', ceid: 'EG:ar', langHint: 'ar' },
+  QA: { hl: 'ar', gl: 'QA', ceid: 'QA:ar', langHint: 'ar' },
+  KW: { hl: 'ar', gl: 'KW', ceid: 'KW:ar', langHint: 'ar' },
+  JO: { hl: 'ar', gl: 'JO', ceid: 'JO:ar', langHint: 'ar' },
+  MA: { hl: 'fr', gl: 'MA', ceid: 'MA:fr', langHint: 'fr' },
+  NG: { hl: 'en-NG', gl: 'NG', ceid: 'NG:en', langHint: 'en' },
+  KE: { hl: 'en-KE', gl: 'KE', ceid: 'KE:en', langHint: 'en' },
+  GH: { hl: 'en-GH', gl: 'GH', ceid: 'GH:en', langHint: 'en' },
+  PK: { hl: 'en-PK', gl: 'PK', ceid: 'PK:en', langHint: 'auto' },
+  BD: { hl: 'bn', gl: 'BD', ceid: 'BD:bn', langHint: 'bn' },
+  LK: { hl: 'en', gl: 'LK', ceid: 'LK:en', langHint: 'auto' },
+  AR: { hl: 'es-419', gl: 'AR', ceid: 'AR:es-419', langHint: 'es' },
+  CL: { hl: 'es-419', gl: 'CL', ceid: 'CL:es-419', langHint: 'es' },
+  CO: { hl: 'es-419', gl: 'CO', ceid: 'CO:es-419', langHint: 'es' },
+  PE: { hl: 'es-419', gl: 'PE', ceid: 'PE:es-419', langHint: 'es' },
+  VE: { hl: 'es-419', gl: 'VE', ceid: 'VE:es-419', langHint: 'es' },
+  UY: { hl: 'es-419', gl: 'UY', ceid: 'UY:es-419', langHint: 'es' },
+  EC: { hl: 'es-419', gl: 'EC', ceid: 'EC:es-419', langHint: 'es' },
+  CR: { hl: 'es-419', gl: 'CR', ceid: 'CR:es-419', langHint: 'es' },
+  PA: { hl: 'es-419', gl: 'PA', ceid: 'PA:es-419', langHint: 'es' },
+  CU: { hl: 'es-419', gl: 'CU', ceid: 'CU:es-419', langHint: 'es' },
+  DO: { hl: 'es-419', gl: 'DO', ceid: 'DO:es-419', langHint: 'es' },
 };
 
+const enRegionNames = (() => {
+  try {
+    return new Intl.DisplayNames(['en'], { type: 'region' });
+  } catch {
+    return null;
+  }
+})();
+
+function getEnglishCountryName(cc, fallback = '') {
+  const code = String(cc || '').trim().toUpperCase();
+  if (/^[A-Z]{2}$/.test(code) && enRegionNames) {
+    try {
+      const name = enRegionNames.of(code);
+      if (name && name !== code) return name;
+    } catch {
+      // Fallback below
+    }
+  }
+  return fallback || code;
+}
+
 function getLocalNewsEdition(countryCode = 'US') {
-  const cc = String(countryCode || 'US').toUpperCase();
-  return LOCAL_NEWS_EDITION_BY_CC[cc] || LOCAL_NEWS_EDITION_BY_CC.US;
+  const cc = String(countryCode || '').trim().toUpperCase();
+  if (LOCAL_NEWS_EDITION_BY_CC[cc]) {
+    return LOCAL_NEWS_EDITION_BY_CC[cc];
+  }
+  if (/^[A-Z]{2}$/.test(cc)) {
+    return { hl: 'en', gl: cc, ceid: `${cc}:en`, langHint: 'auto' };
+  }
+  return LOCAL_NEWS_EDITION_BY_CC.US;
 }
 
 // Built-in verified WGS84 geographic metadata for 18 global hubs (100% key-free)
@@ -1223,14 +1318,31 @@ async function collectRawTopicsForHub(meta, place) {
 
   const edition = getLocalNewsEdition(meta.countryCode);
   const localQuery = meta.nativeQuery || meta.newsQueryEn || place.name;
-  const nativeNewsUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(localQuery)}&hl=${encodeURIComponent(edition.hl)}&gl=${encodeURIComponent(edition.gl)}&ceid=${encodeURIComponent(edition.ceid)}`;
+  const searchNewsUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(localQuery)}&hl=${encodeURIComponent(edition.hl)}&gl=${encodeURIComponent(edition.gl)}&ceid=${encodeURIComponent(edition.ceid)}`;
+  const nationalTopUrl = `https://news.google.com/rss?hl=${encodeURIComponent(edition.hl)}&gl=${encodeURIComponent(edition.gl)}&ceid=${encodeURIComponent(edition.ceid)}`;
 
-  const [primaryNews, trends, mastoPosts, hnPosts] = await Promise.all([
-    fetchGoogleNewsRss(nativeNewsUrl, 12, 'NEWS', 'en'),
+  const [initialNews, trends, mastoPosts, hnPosts] = await Promise.all([
+    fetchGoogleNewsRss(meta.isCountryLevel ? nationalTopUrl : searchNewsUrl, 12, 'NEWS', 'en'),
     fetchCountryTrends(meta.countryCode),
     fetchMastodonTagPosts(meta.snsTags?.[0] || place.name, 5),
     fetchHackerNewsLive(meta.hnQuery || place.name, 4, 'en'),
   ]);
+
+  let primaryNews = initialNews;
+  if (meta.isCountryLevel && primaryNews.length === 0) {
+    primaryNews = await fetchGoogleNewsRss(searchNewsUrl, 12, 'NEWS', 'en');
+  } else if (!meta.isCountryLevel && meta.region === 'CUSTOM' && primaryNews.length < 3) {
+    const nationalFallback = await fetchGoogleNewsRss(nationalTopUrl, 10, 'NEWS', 'en');
+    const seen = new Set(primaryNews.map((n) => normalizeCompareText(n.title)));
+    for (const item of nationalFallback) {
+      const k = normalizeCompareText(item.title);
+      if (k && !seen.has(k)) {
+        seen.add(k);
+        primaryNews.push(item);
+      }
+      if (primaryNews.length >= 12) break;
+    }
+  }
 
   const snsCombined = [...mastoPosts, ...hnPosts].sort(
     (a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt)
@@ -1282,11 +1394,13 @@ async function collectRawTopicsForHub(meta, place) {
   return data;
 }
 
-async function formatRankedTopicItem(item, rank, lang, langHint) {
+async function formatRankedTopicItem(item, rank, lang, langHint, hubId) {
   const originalTitle = String(item.originalTitle || item.title || '').trim();
   const tr = await translateTextCached(originalTitle, lang, langHint);
+  const rawId = String(item.id || `rank-${rank}`);
   return {
     ...item,
+    id: rawId.startsWith(`${hubId}::`) ? rawId : `${hubId}::${rawId}`,
     rank,
     title: tr.translated,
     originalTitle,
@@ -1327,9 +1441,13 @@ async function collectTopicsForHub(meta, place, lang = 'en', deep = false) {
       : translateTextCached(firstRaw.originalTitle, lang, edition.langHint),
   ]);
 
+  const scopedFirstId = String(firstRaw.id || 'rank-1').startsWith(`${meta.id}::`)
+    ? String(firstRaw.id)
+    : `${meta.id}::${firstRaw.id || 'rank-1'}`;
+
   const topTopic = {
     rank: 1,
-    id: firstRaw.id,
+    id: scopedFirstId,
     originalLabel: origShort,
     translatedLabel: makeShortTrendLabel(shortTr.translated, [], ''),
     originalTitle: firstRaw.originalTitle,
@@ -1349,6 +1467,7 @@ async function collectTopicsForHub(meta, place, lang = 'en', deep = false) {
 
   const firstItem = {
     ...firstRaw,
+    id: scopedFirstId,
     rank: 1,
     title: topTopic.translatedTitle,
     originalTitle: topTopic.originalTitle,
@@ -1363,7 +1482,7 @@ async function collectTopicsForHub(meta, place, lang = 'en', deep = false) {
     const restTranslated = await mapWithConcurrency(
       rankedRaw.slice(1, 10),
       6,
-      (item, i) => formatRankedTopicItem(item, i + 2, lang, edition.langHint)
+      (item, i) => formatRankedTopicItem(item, i + 2, lang, edition.langHint, meta.id)
     );
     topTopics = [firstItem, ...restTranslated];
   }
@@ -1527,7 +1646,12 @@ app.get('/api/topics/location', async (req, res) => {
   const rawLat = req.query.lat !== undefined ? Number(req.query.lat) : NaN;
   const rawLng = req.query.lng !== undefined ? Number(req.query.lng) : NaN;
   const rawName = typeof req.query.name === 'string' ? req.query.name.trim() : '';
-  const rawCc = typeof req.query.cc === 'string' ? req.query.cc.trim().toUpperCase() : '';
+  const inferredCountryCc = placeId.startsWith('country-')
+    ? placeId.slice('country-'.length).trim().toUpperCase()
+    : '';
+  const rawCc =
+    (typeof req.query.cc === 'string' ? req.query.cc.trim().toUpperCase() : '') ||
+    (/^[A-Z]{2}$/.test(inferredCountryCc) ? inferredCountryCc : '');
   const rawCountry = typeof req.query.country === 'string' ? req.query.country.trim() : '';
   const rawTz = typeof req.query.tz === 'string' ? req.query.tz.trim() : '';
 
@@ -1538,14 +1662,28 @@ app.get('/api/topics/location', async (req, res) => {
   if (meta) {
     place = hubMetaToPlace(meta, lang);
   } else if (Number.isFinite(rawLat) && Number.isFinite(rawLng) && Math.abs(rawLat) <= 90 && Math.abs(rawLng) <= 180) {
-    const safeName = rawName || `${rawLat.toFixed(2)}, ${rawLng.toFixed(2)}`;
     const cc = /^[A-Z]{2}$/.test(rawCc) ? rawCc : 'US';
-    const countryName = rawCountry || cc;
+    let localizedCountry = rawCountry || cc;
+    try {
+      const dn = new Intl.DisplayNames([lang === 'ko' ? 'ko' : 'en'], { type: 'region' });
+      const loc = dn.of(cc);
+      if (loc && loc !== cc) localizedCountry = loc;
+    } catch {
+      // Keep fallback
+    }
+    const isCountryPid = placeId.startsWith('country-');
+    const safeName = isCountryPid
+      ? localizedCountry
+      : rawName || `${rawLat.toFixed(2)}, ${rawLng.toFixed(2)}`;
+    const countryName = isCountryPid ? localizedCountry : rawCountry || localizedCountry;
     const safePlaceId = placeId || `custom-${rawLat.toFixed(3)}_${rawLng.toFixed(3)}`;
     place = {
       placeId: safePlaceId,
       name: safeName,
-      formattedAddress: rawCountry ? `${safeName}, ${rawCountry}` : safeName,
+      formattedAddress:
+        countryName && normalizeCompareText(safeName) !== normalizeCompareText(countryName)
+          ? `${safeName}, ${countryName}`
+          : safeName,
       position: { lat: rawLat, lng: rawLng },
       viewport: null,
       mapUri: buildOsmMapUri(rawLat, rawLng),
@@ -1565,19 +1703,51 @@ app.get('/api/topics/location', async (req, res) => {
 
   if (!meta) {
     const cc = (place.countryCode || 'US').toUpperCase();
-    const cleanTag = place.name.replace(/\s+/g, '').toLowerCase();
+    const countryNameEn = getEnglishCountryName(cc, place.countryName || cc);
+    const isCountryLevel =
+      place.placeId.startsWith('country-') ||
+      normalizeCompareText(place.name) === normalizeCompareText(place.countryName) ||
+      normalizeCompareText(place.name) === normalizeCompareText(countryNameEn);
+
+    let nameEn = place.name;
+    if (place.placeId.startsWith('geo-') && cc !== 'KR' && /[가-힣]/.test(place.name)) {
+      const enResolved = await resolveOpenPlaceById(place.placeId, 'en');
+      if (enResolved?.place?.name) {
+        nameEn = enResolved.place.name;
+      }
+    }
+
+    const queryTarget = isCountryLevel
+      ? cc === 'KR'
+        ? place.name || countryNameEn
+        : countryNameEn
+      : cc === 'KR'
+        ? place.name
+        : /[가-힣]/.test(nameEn)
+          ? countryNameEn
+          : nameEn;
+
+    const cleanTag =
+      queryTarget.replace(/[^A-Za-z0-9가-힣_]/g, '').toLowerCase() || cc.toLowerCase();
+    const nativeQuery =
+      cc === 'KR'
+        ? `${place.name} 뉴스`.trim()
+        : `${queryTarget}${!isCountryLevel && countryNameEn && queryTarget.toLowerCase() !== countryNameEn.toLowerCase() ? ` ${countryNameEn}` : ''} news`.trim();
+
     meta = {
-      id: `custom-${place.placeId}`,
+      id: `custom-${cc.toLowerCase()}-${place.placeId}`,
+      isCountryLevel,
       placeQuery: place.formattedAddress || place.name,
-      newsQueryEn: `${place.name} ${place.countryName || ''} news`.trim(),
+      nativeQuery,
+      newsQueryEn: nativeQuery,
       newsQueryKo: `${place.name} ${place.countryName || ''}`.trim(),
-      snsQueryEn: `${place.name} (viral OR trending OR social)`,
+      snsQueryEn: `${queryTarget} (viral OR trending OR social)`,
       snsQueryKo: `${place.name} (SNS OR 화제 OR 트렌드)`,
-      countryLabelEn: place.countryName || cc,
-      countryLabelKo: place.countryName || cc,
+      countryLabelEn: countryNameEn,
+      countryLabelKo: place.countryName || countryNameEn,
       countryCode: cc,
       snsTags: [cleanTag],
-      hnQuery: place.name,
+      hnQuery: queryTarget,
       region: 'CUSTOM',
     };
   }
@@ -1587,7 +1757,7 @@ app.get('/api/topics/location', async (req, res) => {
     fetchWeatherForCoords(place.position.lat, place.position.lng, lang, place.timeZone),
   ]);
 
-  res.setHeader('Cache-Control', 'public, s-maxage=45, stale-while-revalidate=180');
+  res.setHeader('Cache-Control', 'private, no-store, max-age=0, must-revalidate');
 
   return res.json({
     id: meta.id,

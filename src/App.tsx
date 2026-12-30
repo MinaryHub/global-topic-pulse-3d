@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Compass,
@@ -23,6 +23,7 @@ import type {
   PulseResponse,
   RegionGroup,
   TopicCategory,
+  TopicItem,
 } from './types';
 
 declare const __APP_VERSION__: string;
@@ -39,6 +40,40 @@ const REGION_CENTERS: Array<{ id: RegionGroup; center?: { lat: number; lng: numb
 ];
 
 const CATEGORY_KEYS: CategoryFilter[] = ['ALL', 'BREAKING', 'SNS', 'TECH', 'ECONOMY', 'CULTURE'];
+
+function createCleanHubShell(hub: GlobalHub, preserveTop1: boolean): GlobalHub {
+  const seedTop1: TopicItem[] =
+    preserveTop1 && hub.topTopic
+      ? [
+          {
+            id: `${hub.id}::${hub.topTopic.id}`,
+            rank: 1,
+            title: hub.topTopic.translatedTitle,
+            originalTitle: hub.topTopic.originalTitle,
+            translatedTitle: hub.topTopic.translatedTitle,
+            sourceLang: hub.topTopic.sourceLang,
+            isTranslated: hub.topTopic.isTranslated,
+            publisher: hub.topTopic.publisher,
+            url: hub.topTopic.url,
+            publishedAt: hub.topTopic.publishedAt,
+            sourceType: hub.topTopic.sourceType,
+            platform: hub.topTopic.platform,
+            category: hub.topTopic.category,
+          },
+        ]
+      : [];
+
+  return {
+    ...hub,
+    topTopics: seedTop1,
+    previewTopics: [],
+    news: [],
+    sns: [],
+    trends: [],
+    keywords: [],
+    weather: hub.weather ?? null,
+  };
+}
 
 export default function App() {
   // English is the default language; support ?lang=ko URL override
@@ -74,6 +109,12 @@ export default function App() {
   }>({ seq: 0, preset: 'ORBIT' });
 
   const [alertMessage, setAlertMessage] = useState<string | null>(null);
+
+  const detailAbortRef = useRef<AbortController | null>(null);
+  const detailReqSeqRef = useRef<number>(0);
+  const prevLangRef = useRef<Lang>(lang);
+  const selectedHubRef = useRef<GlobalHub | null>(selectedHub);
+  selectedHubRef.current = selectedHub;
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -135,10 +176,24 @@ export default function App() {
   }, [lang, loadPulse]);
 
   const inspectHubOnMap = useCallback(
-    async (hub: GlobalHub, flyPreset: CameraPreset = 'REGIONAL') => {
-      setSelectedHub(hub);
-      triggerCamera(flyPreset, hub.position);
+    async (
+      hub: GlobalHub,
+      flyPreset: CameraPreset = 'REGIONAL',
+      opts?: { clearTop1?: boolean }
+    ) => {
+      detailAbortRef.current?.abort();
+      const controller = new AbortController();
+      detailAbortRef.current = controller;
+      const reqSeq = ++detailReqSeqRef.current;
+
+      setAlertMessage(null);
       setLoadingDetail(true);
+      if (!hub.id.startsWith('custom-')) {
+        setCustomHubs([]);
+      }
+      setSelectedHub(createCleanHubShell(hub, !opts?.clearTop1));
+      triggerCamera(flyPreset, hub.position);
+
       try {
         const qs = new URLSearchParams({ lang });
         if (hub.id.startsWith('custom-')) {
@@ -152,60 +207,137 @@ export default function App() {
         } else {
           qs.set('hubId', hub.id);
         }
-        const resp = await fetch(`/api/topics/location?${qs.toString()}`);
+        const resp = await fetch(`/api/topics/location?${qs.toString()}`, {
+          signal: controller.signal,
+          cache: 'no-store',
+        });
+        if (controller.signal.aborted || reqSeq !== detailReqSeqRef.current) return;
+
         const detail = await resp.json().catch(() => null);
-        if (!resp.ok) {
+        if (controller.signal.aborted || reqSeq !== detailReqSeqRef.current) return;
+
+        if (!resp.ok || !detail) {
           setAlertMessage(detail?.error || `Error (${resp.status})`);
           return;
         }
-        setSelectedHub({ ...detail, rank: hub.rank });
-      } catch {
-        setAlertMessage(copy.networkError);
+        const nextHub: GlobalHub = { ...detail, rank: hub.rank };
+        setSelectedHub(nextHub);
+        if (nextHub.id.startsWith('custom-')) {
+          setCustomHubs([nextHub]);
+        }
+      } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError' || controller.signal.aborted) {
+          return;
+        }
+        if (reqSeq === detailReqSeqRef.current) {
+          setAlertMessage(copy.networkError);
+        }
       } finally {
-        setLoadingDetail(false);
+        if (reqSeq === detailReqSeqRef.current) {
+          setLoadingDetail(false);
+        }
       }
     },
     [lang, triggerCamera, copy.networkError]
   );
 
   useEffect(() => {
-    if (!selectedHub) return;
-    void inspectHubOnMap(selectedHub, 'REGIONAL');
-  }, [lang]);
+    if (prevLangRef.current === lang) return;
+    prevLangRef.current = lang;
+    const current = selectedHubRef.current;
+    if (!current) return;
+    void inspectHubOnMap(current, 'REGIONAL', { clearTop1: true });
+  }, [lang, inspectHubOnMap]);
 
   const handleSelectSearchedPlace = useCallback(
     async (pred: AutocompletePrediction) => {
+      const existingHub = pulse?.hubs.find(
+        (h) => h.id === pred.placeId || h.placeId === pred.placeId
+      );
+      if (existingHub) {
+        await inspectHubOnMap(existingHub, 'REGIONAL');
+        return;
+      }
+
+      detailAbortRef.current?.abort();
+      const controller = new AbortController();
+      detailAbortRef.current = controller;
+      const reqSeq = ++detailReqSeqRef.current;
+
+      const cc = (pred.countryCode || 'US').toUpperCase();
+      const placeholderHub: GlobalHub = {
+        id: `custom-${cc.toLowerCase()}-${pred.placeId}`,
+        placeId: pred.placeId,
+        name: pred.mainText,
+        countryName: pred.countryName || pred.mainText,
+        countryCode: cc,
+        formattedAddress: pred.fullText || pred.mainText,
+        position: pred.position,
+        viewport: null,
+        region: 'CUSTOM',
+        buzzScore: 70,
+        dominantCategory: 'BREAKING',
+        leadHeadline: copy.loadingTop10,
+        topTrendTitle: pred.mainText,
+        topTopic: null,
+        topTopics: [],
+        keywords: [],
+        counts: { news: 0, sns: 0, trends: 0, total: 0 },
+        previewTopics: [],
+        weather: null,
+        news: [],
+        sns: [],
+        trends: [],
+      };
+
+      setAlertMessage(null);
       setLoadingDetail(true);
+      setCustomHubs([placeholderHub]);
+      setSelectedHub(placeholderHub);
+      triggerCamera(pred.placeId.startsWith('country-') ? 'REGIONAL' : 'CITY_3D', pred.position);
+
       try {
         const qs = new URLSearchParams({
           placeId: pred.placeId,
           name: pred.mainText,
           lat: String(pred.position.lat),
           lng: String(pred.position.lng),
-          cc: pred.countryCode,
+          cc,
           country: pred.countryName,
           tz: pred.timeZone || '',
           lang,
         });
-        const resp = await fetch(`/api/topics/location?${qs.toString()}`);
+        const resp = await fetch(`/api/topics/location?${qs.toString()}`, {
+          signal: controller.signal,
+          cache: 'no-store',
+        });
+        if (controller.signal.aborted || reqSeq !== detailReqSeqRef.current) return;
+
         const detail: GlobalHub & { error?: string } = await resp
           .json()
           .catch(() => ({} as GlobalHub & { error?: string }));
+        if (controller.signal.aborted || reqSeq !== detailReqSeqRef.current) return;
+
         if (!resp.ok || !detail?.position) {
           setAlertMessage(detail?.error || `Could not load trends for '${pred.fullText}'.`);
           return;
         }
-        setCustomHubs((prev) => [detail, ...prev.filter((h) => h.placeId !== detail.placeId)]);
+        setCustomHubs([detail]);
         setSelectedHub(detail);
-        setViewMode('3D');
-        triggerCamera('CITY_3D', detail.position);
-      } catch {
-        setAlertMessage(copy.networkError);
+      } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError' || controller.signal.aborted) {
+          return;
+        }
+        if (reqSeq === detailReqSeqRef.current) {
+          setAlertMessage(copy.networkError);
+        }
       } finally {
-        setLoadingDetail(false);
+        if (reqSeq === detailReqSeqRef.current) {
+          setLoadingDetail(false);
+        }
       }
     },
-    [lang, triggerCamera, copy.networkError]
+    [pulse, inspectHubOnMap, lang, triggerCamera, copy.loadingTop10, copy.networkError]
   );
 
   const allHubs = useMemo(() => {
@@ -264,6 +396,7 @@ export default function App() {
         arcs={pulse?.arcs ?? []}
         selectedHub={selectedHub}
         onSelectHub={(hub) => void inspectHubOnMap(hub, 'REGIONAL')}
+        onSelectCountry={(pred) => void handleSelectSearchedPlace(pred)}
         viewMode={viewMode}
         monotoneTheme={monotoneTheme}
         lang={lang}
@@ -479,10 +612,17 @@ export default function App() {
 
       {/* Right Sidebar: Ranked Top 1–10 Live Topics (Original + English / Korean) */}
       <MapTrendPopover
+        key={selectedHub?.id ?? 'closed'}
         hub={selectedHub}
         lang={lang}
         loadingDetail={loadingDetail}
-        onClose={() => setSelectedHub(null)}
+        onClose={() => {
+          detailAbortRef.current?.abort();
+          detailReqSeqRef.current += 1;
+          setLoadingDetail(false);
+          setSelectedHub(null);
+          setCustomHubs([]);
+        }}
         onZoomToCity3D={(hub) => {
           setViewMode('3D');
           triggerCamera('CITY_3D', hub.position);

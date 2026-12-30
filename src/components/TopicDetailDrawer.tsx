@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import {
   Building2,
   Clock,
@@ -44,6 +44,13 @@ export const MapTrendPopover: React.FC<MapTrendPopoverProps> = ({
   onRefreshHub,
 }) => {
   const copy = UI_COPY[lang];
+  const feedRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (feedRef.current) {
+      feedRef.current.scrollTop = 0;
+    }
+  }, [hub?.id]);
 
   useEffect(() => {
     if (!hub) return;
@@ -147,11 +154,14 @@ export const MapTrendPopover: React.FC<MapTrendPopoverProps> = ({
       </div>
 
       <div className="sidebar-rank-header">
-        <span className="sidebar-rank-title">{copy.sidebarHeading}</span>
+        <span className="sidebar-rank-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          {copy.sidebarHeading}
+          {loadingDetail && <Loader2 size={12} className="spin-icon" />}
+        </span>
         <span className="sidebar-bilingual-badge">{copy.sidebarBilingualSub}</span>
       </div>
 
-      <div className="popover-feed sidebar-ranked-list">
+      <div ref={feedRef} className="popover-feed sidebar-ranked-list">
         {rankedItems.map((item, idx) => {
           const rank = item.rank ?? idx + 1;
           const srcTheme = SOURCE_BADGE_THEME[item.sourceType] ?? SOURCE_BADGE_THEME.NEWS;

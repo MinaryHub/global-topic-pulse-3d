@@ -2,6 +2,13 @@
 
 All notable changes to **Global Topic Pulse 3D** are documented in this file following [Semantic Versioning](https://semver.org/).
 
+## [1.5.1] - 2026-12-30
+
+### Fixed
+- **Clean Country Switching (No Stale Previous-Country News)**: Switching between countries via on-map cards, direct globe/map clicks, bottom dock chips, or search now synchronously clears the previous country's topics, aborts in-flight requests, resets sidebar scroll position, and scopes topic IDs per location with `private, no-store` location caching.
+- **Direct 3D Globe & 2D Map Country Clicking**: Clicking directly on any country landmass or 3D pulse pillar on the WebGL 3D Globe or 2D Vector Map now immediately selects that country and loads its live Top 1–10 news.
+- **Expanded 75+ Country News Editions**: Added local Google News national headline feeds across 75+ countries and English/local query resolution for non-Korean locations searched in Korean mode.
+
 ## [1.5.0] - 2026-12-30
 
 ### Changed

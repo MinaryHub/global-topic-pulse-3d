@@ -6,7 +6,14 @@ import type { Topology, GeometryCollection } from 'topojson-specification';
 import countriesAtlas from 'world-atlas/countries-110m.json';
 import landAtlas from 'world-atlas/land-110m.json';
 import { CATEGORY_THEME, UI_COPY } from '../i18n';
-import type { GlobalHub, Lang, MonotoneTheme, ResonanceArc } from '../types';
+import { findCountryAtLatLng } from '../countryGeo';
+import type {
+  AutocompletePrediction,
+  GlobalHub,
+  Lang,
+  MonotoneTheme,
+  ResonanceArc,
+} from '../types';
 
 export type CameraPreset = 'ORBIT' | 'REGIONAL' | 'CITY_3D';
 
@@ -15,6 +22,7 @@ interface Globe3DViewProps {
   arcs: ResonanceArc[];
   selectedHub: GlobalHub | null;
   onSelectHub: (hub: GlobalHub) => void;
+  onSelectCountry: (place: AutocompletePrediction) => void;
   viewMode: '3D' | '2D';
   monotoneTheme: MonotoneTheme;
   lang: Lang;
@@ -180,6 +188,78 @@ function clampLat(lat: number): number {
   return Math.max(-76, Math.min(76, lat));
 }
 
+function vec3ToLatLng(v: THREE.Vector3): { lat: number; lng: number } {
+  const r = v.length() || EARTH_RADIUS;
+  const lat = (Math.asin(Math.max(-1, Math.min(1, v.y / r))) * 180) / Math.PI;
+  const lng = (Math.atan2(-v.z, v.x) * 180) / Math.PI;
+  return { lat, lng: normalizeLng(lng) };
+}
+
+function angularDegDist(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const dLat = a.lat - b.lat;
+  const dLng = shortestLngDelta(a.lng, b.lng);
+  return Math.hypot(dLat, dLng);
+}
+
+function dispatchMapLocationTap(
+  lat: number,
+  lng: number,
+  activeHubs: GlobalHub[],
+  lang: Lang,
+  onSelectHub: (h: GlobalHub) => void,
+  onSelectCountry: (p: AutocompletePrediction) => void
+) {
+  const tap = { lat, lng: normalizeLng(lng) };
+
+  // 1. Check nearby hub within 3.2° (covers compact city-states like Singapore)
+  let closestNearHub: GlobalHub | null = null;
+  let closestNearDist = 3.2;
+  for (const hub of activeHubs) {
+    const dist = angularDegDist(tap, hub.position);
+    if (dist < closestNearDist) {
+      closestNearDist = dist;
+      closestNearHub = hub;
+    }
+  }
+  if (closestNearHub) {
+    onSelectHub(closestNearHub);
+    return;
+  }
+
+  // 2. Hit-test Natural Earth country polygons
+  const country = findCountryAtLatLng(tap.lat, tap.lng, lang);
+  if (!country) return;
+
+  // 3. Prefer closest built-in catalog hub inside the clicked country if available
+  const builtInMatches = activeHubs.filter(
+    (h) => !h.id.startsWith('custom-') && h.countryCode.toUpperCase() === country.countryCode
+  );
+  if (builtInMatches.length > 0) {
+    let bestHub = builtInMatches[0];
+    let bestDist = angularDegDist(tap, bestHub.position);
+    for (let i = 1; i < builtInMatches.length; i++) {
+      const dist = angularDegDist(tap, builtInMatches[i].position);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestHub = builtInMatches[i];
+      }
+    }
+    onSelectHub(bestHub);
+    return;
+  }
+
+  // 4. Otherwise load live Top 1–10 news for the clicked country directly
+  onSelectCountry({
+    placeId: `country-${country.countryCode.toLowerCase()}`,
+    mainText: country.countryName,
+    secondaryText: country.countryCode,
+    fullText: country.countryName,
+    position: country.center,
+    countryCode: country.countryCode,
+    countryName: country.countryName,
+  });
+}
+
 function buildSphericalArcPoints(
   from: { lat: number; lng: number },
   to: { lat: number; lng: number },
@@ -287,6 +367,7 @@ interface VectorMap2DProps {
   arcs: ResonanceArc[];
   selectedHub: GlobalHub | null;
   onSelectHub: (hub: GlobalHub) => void;
+  onSelectCountry: (place: AutocompletePrediction) => void;
   monotoneTheme: MonotoneTheme;
   lang: Lang;
   showArcs: boolean;
@@ -303,6 +384,7 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
   arcs,
   selectedHub,
   onSelectHub,
+  onSelectCountry,
   monotoneTheme,
   lang,
   showArcs,
@@ -313,7 +395,14 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
   const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const viewStateRef = useRef({ centerLng: 16, centerLat: 20, zoom: 1.05 });
-  const dragRef = useRef<{ active: boolean; x: number; y: number }>({ active: false, x: 0, y: 0 });
+  const dragRef = useRef<{
+    active: boolean;
+    x: number;
+    y: number;
+    downX: number;
+    downY: number;
+    maxMove: number;
+  }>({ active: false, x: 0, y: 0, downX: 0, downY: 0, maxMove: 0 });
 
   const [renderTick, setRenderTick] = useState(0);
   const [stageSize, setStageSize] = useState({ w: 0, h: 0 });
@@ -446,7 +535,14 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
   }, [hubs, arcs, monotoneTheme, showArcs, rightSidebarOpen, stageSize, renderTick]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    dragRef.current = { active: true, x: e.clientX, y: e.clientY };
+    dragRef.current = {
+      active: true,
+      x: e.clientX,
+      y: e.clientY,
+      downX: e.clientX,
+      downY: e.clientY,
+      maxMove: 0,
+    };
     e.currentTarget.setPointerCapture(e.pointerId);
   };
 
@@ -454,7 +550,12 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
     if (!dragRef.current.active) return;
     const dx = e.clientX - dragRef.current.x;
     const dy = e.clientY - dragRef.current.y;
-    dragRef.current = { active: true, x: e.clientX, y: e.clientY };
+    const moved = Math.hypot(e.clientX - dragRef.current.downX, e.clientY - dragRef.current.downY);
+    dragRef.current.x = e.clientX;
+    dragRef.current.y = e.clientY;
+    if (moved > dragRef.current.maxMove) {
+      dragRef.current.maxMove = moved;
+    }
     const { zoom } = viewStateRef.current;
     const degPerPx = 360 / Math.max(stageSize.w * zoom, 320);
     viewStateRef.current.centerLng = normalizeLng(viewStateRef.current.centerLng - dx * degPerPx);
@@ -462,8 +563,52 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
     setRenderTick((t) => t + 1);
   };
 
-  const handlePointerUp = () => {
+  const handlePointerCancel = () => {
     dragRef.current.active = false;
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const wasActive = dragRef.current.active;
+    const maxMove = dragRef.current.maxMove;
+    dragRef.current.active = false;
+    if (!wasActive || maxMove >= 6) return;
+
+    const { w, h } = stageSize;
+    if (w < 40 || h < 40) return;
+
+    const rect = e.currentTarget.getBoundingClientRect();
+    const localX = e.clientX - rect.left;
+    const localY = e.clientY - rect.top;
+
+    // 1. Check if user clicked near a hub's ground anchor dot
+    let closestCard: ProjectedCard | null = null;
+    let closestPx = 14;
+    for (const item of projectedCards) {
+      const dist = Math.hypot(localX - item.gx, localY - item.gy);
+      if (dist <= closestPx) {
+        closestPx = dist;
+        closestCard = item;
+      }
+    }
+    if (closestCard) {
+      onSelectHub(closestCard.hub);
+      return;
+    }
+
+    // 2. Invert canvas click into geographic [lng, lat]
+    const { centerLng, centerLat, zoom } = viewStateRef.current;
+    const baseScale = Math.max(w / (2 * Math.PI), h / Math.PI) * 1.02;
+    const scale = baseScale * zoom;
+    const proj = geoEquirectangular()
+      .scale(scale)
+      .rotate([-centerLng, 0])
+      .translate([w / 2, h / 2 + (centerLat * Math.PI * scale) / 180]);
+
+    const inverted = proj.invert?.([localX, localY]);
+    if (!inverted) return;
+    const [lng, lat] = inverted;
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 85) return;
+    dispatchMapLocationTap(lat, normalizeLng(lng), hubs, lang, onSelectHub, onSelectCountry);
   };
 
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
@@ -480,7 +625,7 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
         onWheel={handleWheel}
       />
 
@@ -579,6 +724,7 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
   arcs,
   selectedHub,
   onSelectHub,
+  onSelectCountry,
   viewMode,
   monotoneTheme,
   lang,
@@ -594,14 +740,21 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
   const hubsRef = useRef<GlobalHub[]>(hubs);
   const isOrbitingRef = useRef<boolean>(isOrbiting);
   const rightSidebarOpenRef = useRef<boolean>(rightSidebarOpen);
+  const onSelectHubRef = useRef(onSelectHub);
+  const onSelectCountryRef = useRef(onSelectCountry);
+  const langRef = useRef<Lang>(lang);
   hubsRef.current = hubs;
   isOrbitingRef.current = isOrbiting;
   rightSidebarOpenRef.current = rightSidebarOpen;
+  onSelectHubRef.current = onSelectHub;
+  onSelectCountryRef.current = onSelectCountry;
+  langRef.current = lang;
 
   const sceneRefs = useRef<{
     scene: THREE.Scene;
     camera: THREE.PerspectiveCamera;
     renderer: THREE.WebGLRenderer;
+    earthMesh: THREE.Mesh;
     earthMaterial: THREE.MeshPhongMaterial;
     atmosphereMaterial: THREE.MeshBasicMaterial;
     ambientLight: THREE.AmbientLight;
@@ -728,6 +881,7 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
       scene,
       camera,
       renderer,
+      earthMesh,
       earthMaterial,
       atmosphereMaterial,
       ambientLight,
@@ -739,8 +893,15 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
     setStageSize({ w, h });
     setIs3DReady(true);
 
-    // Pointer Drag & Wheel Zoom Controls
+    // Pointer Drag, Tap-to-Select Country/Pillar & Wheel Zoom Controls
     const domEl = renderer.domElement;
+    const raycaster = new THREE.Raycaster();
+    const pointerNdc = new THREE.Vector2();
+    let downX = 0;
+    let downY = 0;
+    let downMs = 0;
+    let maxMove = 0;
+
     const onPointerDown = (e: PointerEvent) => {
       camStateRef.current.dragging = true;
       camStateRef.current.anim = null;
@@ -748,6 +909,10 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
       camStateRef.current.velLng = 0;
       camStateRef.current.lastX = e.clientX;
       camStateRef.current.lastY = e.clientY;
+      downX = e.clientX;
+      downY = e.clientY;
+      downMs = performance.now();
+      maxMove = 0;
       domEl.setPointerCapture(e.pointerId);
     };
 
@@ -757,6 +922,9 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
       const dy = e.clientY - camStateRef.current.lastY;
       camStateRef.current.lastX = e.clientX;
       camStateRef.current.lastY = e.clientY;
+
+      const moved = Math.hypot(e.clientX - downX, e.clientY - downY);
+      if (moved > maxMove) maxMove = moved;
 
       const zoomFactor = (camStateRef.current.distance - 105) / 180;
       const scale = 0.24 * Math.max(0.32, zoomFactor);
@@ -768,8 +936,52 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
       camStateRef.current.velLat = dLat * 0.45;
     };
 
-    const onPointerUp = () => {
+    const onPointerCancel = () => {
       camStateRef.current.dragging = false;
+    };
+
+    const onPointerUp = (e: PointerEvent) => {
+      const wasDragging = camStateRef.current.dragging;
+      camStateRef.current.dragging = false;
+      if (!wasDragging) return;
+      if (maxMove >= 6 || performance.now() - downMs >= 550) return;
+
+      const rect = domEl.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+
+      pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNdc.y = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
+      raycaster.setFromCamera(pointerNdc, camera);
+
+      // 1. Intersect Earth sphere first for front-hemisphere occlusion distance
+      const earthHits = raycaster.intersectObject(earthMesh, false);
+      const earthDist = earthHits[0]?.distance ?? Infinity;
+
+      // 2. Check clickable 3D hub pillars, caps & ring beacons on the visible hemisphere
+      const overlayHits = raycaster.intersectObjects(overlaysGroup.children, false);
+      for (const hit of overlayHits) {
+        const hitHubId = hit.object.userData?.hubId;
+        if (typeof hitHubId === 'string' && hit.distance <= earthDist + 2) {
+          const matched = hubsRef.current.find((h) => h.id === hitHubId);
+          if (matched) {
+            onSelectHubRef.current(matched);
+            return;
+          }
+        }
+      }
+
+      // 3. Otherwise map click point on Earth sphere to (lat, lng) and pick country or hub
+      if (earthHits.length > 0) {
+        const { lat, lng } = vec3ToLatLng(earthHits[0].point);
+        dispatchMapLocationTap(
+          lat,
+          lng,
+          hubsRef.current,
+          langRef.current,
+          onSelectHubRef.current,
+          onSelectCountryRef.current
+        );
+      }
     };
 
     const onWheel = (e: WheelEvent) => {
@@ -782,7 +994,7 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
     domEl.addEventListener('pointerdown', onPointerDown);
     domEl.addEventListener('pointermove', onPointerMove);
     domEl.addEventListener('pointerup', onPointerUp);
-    domEl.addEventListener('pointercancel', onPointerUp);
+    domEl.addEventListener('pointercancel', onPointerCancel);
     domEl.addEventListener('wheel', onWheel, { passive: false });
 
     const ro = new ResizeObserver(() => {
@@ -916,7 +1128,7 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
       domEl.removeEventListener('pointerdown', onPointerDown);
       domEl.removeEventListener('pointermove', onPointerMove);
       domEl.removeEventListener('pointerup', onPointerUp);
-      domEl.removeEventListener('pointercancel', onPointerUp);
+      domEl.removeEventListener('pointercancel', onPointerCancel);
       domEl.removeEventListener('wheel', onWheel);
 
       disposeObject3D(overlaysGroup);
@@ -1033,6 +1245,7 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
         opacity: isSelected ? 0.96 : 0.86,
       });
       const colMesh = new THREE.Mesh(colGeom, colMat);
+      colMesh.userData = { hubId: hub.id };
       colMesh.position.copy(normal).multiplyScalar(EARTH_RADIUS + pillarH / 2);
       colMesh.quaternion.setFromUnitVectors(upVec, normal);
       overlaysGroup.add(colMesh);
@@ -1041,6 +1254,7 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
       const capGeom = new THREE.SphereGeometry(isSelected ? 1.15 : 0.82, 12, 12);
       const capMat = new THREE.MeshBasicMaterial({ color });
       const capMesh = new THREE.Mesh(capGeom, capMat);
+      capMesh.userData = { hubId: hub.id };
       capMesh.position.copy(normal).multiplyScalar(EARTH_RADIUS + pillarH + 0.35);
       overlaysGroup.add(capMesh);
 
@@ -1053,6 +1267,7 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
         opacity: isSelected ? 0.92 : 0.65,
       });
       const ringMesh = new THREE.Mesh(ringGeom, ringMat);
+      ringMesh.userData = { hubId: hub.id };
       ringMesh.position.copy(normal).multiplyScalar(EARTH_RADIUS + 0.38);
       ringMesh.quaternion.setFromUnitVectors(zAxis, normal);
       overlaysGroup.add(ringMesh);
@@ -1069,6 +1284,7 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
         arcs={arcs}
         selectedHub={selectedHub}
         onSelectHub={onSelectHub}
+        onSelectCountry={onSelectCountry}
         monotoneTheme={monotoneTheme}
         lang={lang}
         showArcs={showArcs}
