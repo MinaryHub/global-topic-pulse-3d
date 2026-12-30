@@ -2,6 +2,14 @@
 
 All notable changes to **Global Topic Pulse 3D** are documented in this file following [Semantic Versioning](https://semver.org/).
 
+## [2.1.0] - 2026-12-30
+
+### Added & Improved
+- **Precision Multi-Signal Topic Intelligence Engine ([`server/topicAnalyzer.js`](./server/topicAnalyzer.js))**: Added Unicode + CJK/Kana/Thai bigram Jaccard story clustering that merges duplicate coverage across outlets/channels, computes multi-outlet corroboration (`corroborationCount`, `corroboratedBy`, `crossVerified`), scores stories by freshness, corroboration, traffic, and specificity (`impactScore`), and automatically demotes routine daily lottery/word-game/boilerplate queries below real editorial events.
+- **Post-Translation Weighted 11-Sub-Domain Semantic Classifier & Tone Analysis**: Replaced pre-translation regex classification with strict word-boundary weighted scoring over both translated and native headlines across 11 sub-domains (`AI & Chips`, `Digital & Cyber`, `Science & Space`, `Macro & Trade`, `Markets & Corp`, `Sports`, `Media & Culture`, `Social Buzz`, `Geopolitics`, `Policy & Law`, `Safety & Climate`) plus tone tagging (`Urgent` / `Debate` / `Momentum`) — eliminating both the `81%` Breaking skew and short-code translation hallucinations.
+- **Morphological Korean Particle Stripping & Multi-Word Named-Entity Extraction**: Normalizes Korean trailing Josa (`쿠바에` → `쿠바`, `트럼프가` → `트럼프`), filters counters/interrogatives/generic news nouns (`명의`, `무엇을`, `Attack`, `President`, `Government`), removes unrelated Bluesky fallback leakage, and extracts clean multi-word English proper entities for Cross-Border Themes and Key Signals.
+- **Country Topic Intelligence Panel & Interactive Entity Filtering**: Added a compact editorial **Topic Intelligence** brief with confidence score, multi-source corroboration badge, category mix bar, per-item sub-domain/tone/source badges, and clickable `#entity` filter chips inside the Right Sidebar.
+
 ## [2.0.0] - 2026-12-30
 
 ### Changed

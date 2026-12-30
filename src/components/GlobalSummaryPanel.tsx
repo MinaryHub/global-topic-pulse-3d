@@ -199,7 +199,11 @@ export const GlobalSummaryPanel: React.FC<GlobalSummaryPanelProps> = ({
                       type="button"
                       className={`global-theme-chip ${isThemeActive ? 'active' : ''}`}
                       onClick={() => handleThemeClick(theme)}
-                      title={theme.countryCodes.join(', ')}
+                      title={
+                        theme.subDomain
+                          ? `${theme.subDomain} · ${theme.countryCodes.join(', ')}`
+                          : theme.countryCodes.join(', ')
+                      }
                     >
                       <span className="gsp-cat-dot" style={{ background: catTheme.color }} />
                       <span className="gsp-theme-kw">{theme.keyword}</span>

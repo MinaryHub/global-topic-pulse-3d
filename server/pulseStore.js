@@ -11,8 +11,8 @@ const REDIS_URL = (process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API
 const REDIS_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN || '';
 const HAS_REDIS = Boolean(REDIS_URL && REDIS_TOKEN);
 
-const DISK_STORE_PATH = path.join(os.tmpdir(), 'pulse3d-store-v190.json');
-const DISK_TMP_PATH = path.join(os.tmpdir(), 'pulse3d-store-v190.tmp');
+const DISK_STORE_PATH = path.join(os.tmpdir(), 'pulse3d-store-v210.json');
+const DISK_TMP_PATH = path.join(os.tmpdir(), 'pulse3d-store-v210.tmp');
 
 export const SNAPSHOT_FRESH_TTL_MS = 4 * 60 * 1000; // 240s fresh window (<100ms serve)
 export const SNAPSHOT_STALE_MAX_MS = 30 * 60 * 1000; // 1800s stale-while-revalidate window
@@ -140,7 +140,7 @@ function persistToDiskSafe() {
 async function hydrateHistoryFromRedisOnce() {
   if (!HAS_REDIS || redisHistoryHydrated) return;
   redisHistoryHydrated = true;
-  const remote = await kvGetJson('pulse3d:v190:history');
+  const remote = await kvGetJson('pulse3d:v210:history');
   if (Array.isArray(remote?.historyRing) && remote.historyRing.length > historyRing.length) {
     historyRing = remote.historyRing.slice(-MAX_HISTORY_BUCKETS);
   }
@@ -166,7 +166,7 @@ export async function getStoredSnapshot(lang = 'en') {
 
   // 2. L2 Upstash Redis / Vercel KV (<25ms)
   if (HAS_REDIS) {
-    const remote = await kvGetJson(`pulse3d:v190:snap:${lang}`);
+    const remote = await kvGetJson(`pulse3d:v210:snap:${lang}`);
     if (remote?.payload && typeof remote.ts === 'number') {
       memSnapshots.set(lang, { ts: remote.ts, payload: remote.payload });
       return {
@@ -198,9 +198,9 @@ export async function saveStoredSnapshot(lang = 'en', payload, opts = {}) {
 
   if (HAS_REDIS) {
     await Promise.all([
-      kvSetJson(`pulse3d:v190:snap:${lang}`, { ts, payload }, 3600),
+      kvSetJson(`pulse3d:v210:snap:${lang}`, { ts, payload }, 3600),
       kvSetJson(
-        'pulse3d:v190:history',
+        'pulse3d:v210:history',
         { historyRing: historyRing.slice(-MAX_HISTORY_BUCKETS), cronMeta },
         86400
       ),

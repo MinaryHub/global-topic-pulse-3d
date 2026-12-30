@@ -54,15 +54,18 @@ export const MapTrendPopover: React.FC<MapTrendPopoverProps> = ({
   const copy = UI_COPY[lang];
   const feedRef = useRef<HTMLDivElement | null>(null);
   const [channelTab, setChannelTab] = useState<SidebarChannelTab>('ALL');
+  const [activeEntity, setActiveEntity] = useState<string | null>(null);
 
   useEffect(() => {
     setChannelTab('ALL');
+    setActiveEntity(null);
     if (feedRef.current) {
       feedRef.current.scrollTop = 0;
     }
   }, [hub?.id]);
 
   useEffect(() => {
+    setActiveEntity(null);
     if (feedRef.current) {
       feedRef.current.scrollTop = 0;
     }
@@ -104,9 +107,21 @@ export const MapTrendPopover: React.FC<MapTrendPopoverProps> = ({
 
   if (!hub) return null;
 
-  const rankedItems = channelLists[channelTab];
+  const baseRankedItems = channelLists[channelTab];
+  const rankedItems = activeEntity
+    ? baseRankedItems.filter((item) => {
+        const needle = activeEntity.toLowerCase();
+        const hay = `${item.translatedTitle || ''} ${item.originalTitle || ''} ${item.title || ''} ${item.keyword || ''}`.toLowerCase();
+        return hay.includes(needle);
+      })
+    : baseRankedItems;
+
   const localTime = formatLocalClock(hub.weather?.timeZoneId, lang);
   const catTheme = CATEGORY_THEME[hub.dominantCategory] ?? CATEGORY_THEME.BREAKING;
+  const intel = hub.intelligence;
+  const entityChips =
+    intel?.entities && intel.entities.length > 0 ? intel.entities : hub.keywords || [];
+
   const sidebarStyleVars = {
     '--trend-color': catTheme.color,
     '--trend-bg': catTheme.bg,
@@ -228,14 +243,70 @@ export const MapTrendPopover: React.FC<MapTrendPopoverProps> = ({
         </div>
       </div>
 
-      {hub.keywords && hub.keywords.length > 0 && (
+      {intel && intel.brief && (
+        <div className="sidebar-intel-block" aria-label={copy.intelHeading}>
+          <div className="sidebar-intel-head">
+            <span className="sidebar-intel-label">{copy.intelHeading}</span>
+            {intel.dominantSubDomain && (
+              <span className="sidebar-intel-domain">{intel.dominantSubDomain}</span>
+            )}
+            <div className="sidebar-intel-metrics">
+              {intel.corroboratedTopics > 0 && (
+                <span className="sidebar-intel-chip is-verified">
+                  ✓ {copy.intelCorroborated(intel.corroboratedTopics)}
+                </span>
+              )}
+              <span className="sidebar-intel-chip">{copy.intelConfidence(intel.confidenceScore)}</span>
+            </div>
+          </div>
+          <p className="sidebar-intel-brief">{intel.brief}</p>
+          {intel.categoryMix && intel.categoryMix.length > 0 && (
+            <div className="sidebar-intel-bar" role="presentation">
+              {intel.categoryMix.map((seg) => {
+                const segTheme = CATEGORY_THEME[seg.category] ?? CATEGORY_THEME.BREAKING;
+                return (
+                  <span
+                    key={seg.category}
+                    className="sidebar-intel-seg"
+                    style={{
+                      width: `${Math.max(seg.sharePct, 6)}%`,
+                      background: segTheme.color,
+                    }}
+                    title={`${copy.categories[seg.category]} ${seg.sharePct}%`}
+                  />
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {entityChips.length > 0 && (
         <div className="sidebar-keywords-strip">
           <span className="sidebar-kw-label">{copy.keywordsLabel}</span>
-          {hub.keywords.slice(0, 5).map((kw) => (
-            <span key={kw} className="sidebar-kw-chip">
-              #{kw}
-            </span>
-          ))}
+          {entityChips.slice(0, 5).map((kw) => {
+            const isSelectedKw = activeEntity === kw;
+            return (
+              <button
+                key={kw}
+                type="button"
+                className={`sidebar-kw-chip ${isSelectedKw ? 'active' : ''}`}
+                onClick={() => setActiveEntity((prev) => (prev === kw ? null : kw))}
+                aria-pressed={isSelectedKw}
+              >
+                #{kw}
+              </button>
+            );
+          })}
+          {activeEntity && (
+            <button
+              type="button"
+              className="sidebar-kw-clear"
+              onClick={() => setActiveEntity(null)}
+            >
+              {copy.filterClear} ×
+            </button>
+          )}
         </div>
       )}
 
@@ -266,7 +337,7 @@ export const MapTrendPopover: React.FC<MapTrendPopoverProps> = ({
 
       <div ref={feedRef} className="popover-feed sidebar-ranked-list">
         {rankedItems.map((item, idx) => {
-          const rank = channelTab === 'ALL' ? (item.rank ?? idx + 1) : idx + 1;
+          const rank = channelTab === 'ALL' && !activeEntity ? (item.rank ?? idx + 1) : idx + 1;
           const srcTheme = SOURCE_BADGE_THEME[item.sourceType] ?? SOURCE_BADGE_THEME.NEWS;
           const itemCatTheme = CATEGORY_THEME[item.category] ?? catTheme;
           const origText = item.originalTitle || item.title;
@@ -274,6 +345,8 @@ export const MapTrendPopover: React.FC<MapTrendPopoverProps> = ({
           const showDual = Boolean(
             item.isTranslated && origText && transText && origText !== transText
           );
+          const showCorroborated = (item.corroborationCount ?? 1) >= 2;
+          const showTone = Boolean(item.tone && item.tone !== 'NEUTRAL' && item.toneLabel);
 
           return (
             <a
@@ -323,6 +396,31 @@ export const MapTrendPopover: React.FC<MapTrendPopoverProps> = ({
                   <div className="sidebar-orig-title">
                     <span className="mini-lang-tag">{item.sourceLang}</span>
                     <span>{origText}</span>
+                  </div>
+                )}
+
+                {(item.subDomain || showCorroborated || showTone) && (
+                  <div className="sidebar-item-signals">
+                    {item.subDomain && (
+                      <span className="sidebar-subdomain-tag">{item.subDomain}</span>
+                    )}
+                    {showTone && (
+                      <span className={`sidebar-tone-tag tone-${(item.tone || 'neutral').toLowerCase()}`}>
+                        {item.toneLabel}
+                      </span>
+                    )}
+                    {showCorroborated && (
+                      <span
+                        className="sidebar-corrob-tag"
+                        title={
+                          item.corroboratedBy && item.corroboratedBy.length > 0
+                            ? `${item.publisher}, ${item.corroboratedBy.join(', ')}`
+                            : undefined
+                        }
+                      >
+                        ✓ {copy.outletsCount(item.corroborationCount || 2)}
+                      </span>
+                    )}
                   </div>
                 )}
               </div>

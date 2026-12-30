@@ -23,6 +23,17 @@ import {
   recordCronSweepMeta,
   saveStoredSnapshot,
 } from './server/pulseStore.js';
+import {
+  buildHubTopicIntelligence,
+  classifyTopicPrecision,
+  cleanRawHeadline,
+  clusterAndRankHubTopics,
+  enrichTranslatedTopicItems,
+  extractPrecisionEntities,
+  isCrypticShortCode,
+  isRoutineUtilityTopic,
+  makeConciseTopicHeadline,
+} from './server/topicAnalyzer.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 try {
@@ -31,15 +42,30 @@ try {
   if (err?.code !== 'ENOENT') throw err;
 }
 
-let pkg = { name: 'global-topic-pulse-3d', version: '2.0.0' };
+let pkg = { name: 'global-topic-pulse-3d', version: '2.1.0' };
 try {
   pkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf-8'));
 } catch {
   // Fallback in Vercel serverless bundles if package.json is outside __dirname
 }
-const APP_VERSION = pkg.version || '2.0.0';
+const APP_VERSION = pkg.version || '2.1.0';
 
 const RELEASE_HISTORY = [
+  {
+    version: '2.1.0',
+    date: '2026-12-30',
+    tag: 'v2.1.0',
+    highlightsEn: [
+      'Built Precision Topic Intelligence Engine (server/topicAnalyzer.js): Unicode story clustering with multi-outlet corroboration (✓ N sources), routine lottery/boilerplate demotion, and multi-factor Impact scoring',
+      'Replaced pre-translation regex matching with a Post-Translation Weighted 11-Sub-Domain Semantic Classifier & Tone Analyzer, fixing the 81% Breaking skew and substring false matches',
+      'Added morphological Korean particle (Josa) stripping, multi-word English entity extraction, per-country Topic Intelligence synthesis brief & confidence meter, and interactive #entity sidebar filtering',
+    ],
+    highlightsKo: [
+      '정밀 토픽 분석 엔진(server/topicAnalyzer.js) 구축: 유니코드·CJK 바이그램 기반 스토리 클러스터링, 다매체 교차검증(✓ N개 매체), 복권·일상 쿼리 자동 강등 및 다요인 임팩트 랭킹 도입',
+      '번역 후 다국어 가중 11개 세부 도메인 시맨틱 분류기 및 톤 분석(긴급·논쟁·호재) 적용으로 81% 속보 쏠림 및 부분 문자열 오분류 해소',
+      '한국어 조사 형태소 정규화·영문 복합 고유명사 추출, 국가별 정밀 토픽 요약 브리핑·신뢰도 지표 및 사이드바 #엔티티 클릭 필터링 추가',
+    ],
+  },
   {
     version: '2.0.0',
     date: '2026-12-30',
@@ -260,32 +286,7 @@ function extractXmlTag(block, tag) {
 }
 
 function classifyTopicCategory(text = '', sourceType = 'NEWS') {
-  const t = text.toLowerCase();
-  if (
-    /ai|반도체|테크|기술|스타트업|인공지능|칩|로봇|우주|사이버|tech|chip|openai|gemini|software|crypto|quantum|data|cloud|apple|google|nvidia/i.test(
-      t
-    )
-  ) {
-    return 'TECH';
-  }
-  if (
-    /경제|증시|금리|환율|무역|관세|투자|부동산|시장|주가|은행|economy|market|stock|trade|tariff|inflation|finance|bank|fed|gdp/i.test(
-      t
-    )
-  ) {
-    return 'ECONOMY';
-  }
-  if (
-    /문화|영화|음악|스포츠|축구|야구|올림픽|콘서트|공연|축제|여행|게임|k-pop|sport|football|music|film|festival|award|fashion|nba|nfl/i.test(
-      t
-    )
-  ) {
-    return 'CULTURE';
-  }
-  if (sourceType === 'SNS' || /sns|바이럴|화제|커뮤니티|밈|트렌드|해시태그|viral|trending|meme|social/i.test(t)) {
-    return 'SNS';
-  }
-  return 'BREAKING';
+  return classifyTopicPrecision(text, sourceType, 'en').category;
 }
 
 const STOPWORDS = new Set([
@@ -476,11 +477,18 @@ async function fetchCountryTrends(countryCode, { summaryFast = false } = {}) {
         const pubDate = extractXmlTag(block, 'pubDate');
         if (!keyword) continue;
         const ts = pubDate ? Date.parse(pubDate) : Date.now();
-        const originalTitle = newsTitle ? `${keyword} — ${newsTitle}` : keyword;
+        const cleanNews = cleanRawHeadline(newsTitle, newsSource);
+        const useCleanNewsOnly = Boolean(cleanNews && (isCrypticShortCode(keyword) || isRoutineUtilityTopic(keyword, keyword)));
+        const originalTitle = useCleanNewsOnly
+          ? cleanNews
+          : cleanNews
+            ? `${keyword} — ${cleanNews}`
+            : keyword;
         items.push({
           id: `tr-${cacheKey}-${Buffer.from(keyword).toString('base64url').slice(0, 14)}`,
           title: originalTitle,
           originalTitle,
+          newsHeadline: cleanNews || undefined,
           keyword,
           traffic,
           publisher: newsSource,
@@ -489,8 +497,8 @@ async function fetchCountryTrends(countryCode, { summaryFast = false } = {}) {
           sourceType: 'TREND',
           channel: 'TRENDS',
           platform: traffic ? `Trending (${traffic})` : 'Trending',
-          category: classifyTopicCategory(`${keyword} ${newsTitle}`, 'TREND'),
-          tags: [keyword],
+          category: classifyTopicCategory(`${keyword} ${cleanNews}`, 'TREND'),
+          tags: isCrypticShortCode(keyword) ? [] : [keyword],
         });
       }
       countryTrendsCache.set(cacheKey, {
@@ -1436,16 +1444,36 @@ function buildRankedTop10Raw(trends, primaryNews, snsCombined) {
 }
 
 function computeRawHubBundle(meta, place, edition, primaryNews, trends, snsCombined, hasExtra) {
-  const rankedRaw = buildRankedTop10Raw(trends, primaryNews, snsCombined);
-  const keywords = extractKeywords(
-    [...trends, ...primaryNews, ...snsCombined],
-    [place.name, meta.countryLabelEn, meta.countryLabelKo, ...(meta.snsTags || [])]
-  );
-
-  const buzzScore = computeOrganicBuzzScore({
+  const { rankedClusters, dedupedNews, dedupedTrends, dedupedSns } = clusterAndRankHubTopics({
     primaryNews,
     trends,
     snsCombined,
+    meta,
+    place,
+  });
+  const rankedRaw =
+    rankedClusters.length > 0
+      ? rankedClusters
+      : buildRankedTop10Raw(trends, primaryNews, snsCombined);
+
+  const keywords = extractPrecisionEntities(rankedRaw, {
+    lang: edition.langHint === 'ko' ? 'ko' : 'en',
+    ignoreWords: [
+      place.name,
+      meta.nameEn,
+      meta.nameKo,
+      meta.countryLabelEn,
+      meta.countryLabelKo,
+      meta.countryCode,
+      ...(meta.snsTags || []),
+    ],
+    maxCount: 6,
+  });
+
+  const buzzScore = computeOrganicBuzzScore({
+    primaryNews: dedupedNews,
+    trends: dedupedTrends,
+    snsCombined: dedupedSns,
     rankedRaw,
   });
 
@@ -1460,9 +1488,9 @@ function computeRawHubBundle(meta, place, edition, primaryNews, trends, snsCombi
 
   return {
     edition,
-    primaryNews,
-    trends,
-    snsCombined,
+    primaryNews: dedupedNews,
+    trends: dedupedTrends,
+    snsCombined: dedupedSns,
     rankedRaw,
     keywords,
     buzzScore,
@@ -1473,7 +1501,7 @@ function computeRawHubBundle(meta, place, edition, primaryNews, trends, snsCombi
 
 const MULTI_HUB_COUNTRIES = new Set(['US']);
 
-function filterRelevantBluesky(bskyGlobal, meta, place, existingCount) {
+function filterRelevantBluesky(bskyGlobal, meta, place) {
   if (!Array.isArray(bskyGlobal) || bskyGlobal.length === 0) return [];
   const needles = [place.name, meta.nameEn, meta.countryLabelEn, ...(meta.snsTags || [])]
     .map((s) => String(s || '').trim().toLowerCase())
@@ -1483,9 +1511,7 @@ function filterRelevantBluesky(bskyGlobal, meta, place, existingCount) {
     const hay = `${item.keyword || ''} ${item.originalTitle || ''}`.toLowerCase();
     return needles.some((n) => hay.includes(n));
   });
-  if (matched.length > 0) return matched.slice(0, 3);
-  if (existingCount < 3) return bskyGlobal.slice(0, 2);
-  return [];
+  return matched.slice(0, 3);
 }
 
 function buildHubRssUrls(meta, place, edition) {
@@ -1668,11 +1694,10 @@ function applyTranslationToItem(item, rank, tr, lang, hubId) {
 
 function assembleHubTopicBundle({
   meta,
+  place,
   raw,
   lang,
   firstRaw,
-  origShort,
-  shortTr,
   fullTr,
   topTopics,
   deep,
@@ -1680,71 +1705,116 @@ function assembleHubTopicBundle({
   trendsTranslated,
   snsTranslated,
 }) {
-  const { edition, primaryNews, trends, snsCombined, keywords, buzzScore, dominantCategory } = raw;
+  const { edition, primaryNews, trends, snsCombined, buzzScore } = raw;
   const scopedFirstId = String(firstRaw.id || 'rank-1').startsWith(`${meta.id}::`)
     ? String(firstRaw.id)
     : `${meta.id}::${firstRaw.id || 'rank-1'}`;
 
-  const topTopic = {
-    rank: 1,
-    id: scopedFirstId,
-    originalLabel: origShort,
-    translatedLabel: makeShortTrendLabel(shortTr.translated || origShort, [], ''),
-    originalTitle: firstRaw.originalTitle,
-    translatedTitle: fullTr.translated || firstRaw.originalTitle,
-    sourceLang: normalizeSourceLangCode(
-      fullTr.sourceLang || shortTr.sourceLang,
-      edition.langHint
-    ),
-    isTranslated: Boolean(shortTr.isTranslated || fullTr.isTranslated),
-    traffic: firstRaw.traffic || undefined,
-    channel: firstRaw.channel || firstRaw.sourceType,
-    category: firstRaw.category || dominantCategory,
-    sourceType: firstRaw.sourceType,
-    platform: localizePlatform(firstRaw, lang),
-    publisher: firstRaw.publisher,
-    url: firstRaw.url,
-    publishedAt: firstRaw.publishedAt,
-  };
-
-  const normalizedTopTopics =
+  // Post-translation precision classification + tone analysis across all translated items
+  const baseTop =
     topTopics.length > 0
-      ? [
-          {
-            ...topTopics[0],
-            id: scopedFirstId,
-            rank: 1,
-            title: topTopic.translatedTitle,
-            originalTitle: topTopic.originalTitle,
-            translatedTitle: topTopic.translatedTitle,
-            sourceLang: topTopic.sourceLang,
-            isTranslated: topTopic.isTranslated,
-            platform: topTopic.platform,
-          },
-          ...topTopics.slice(1),
-        ]
+      ? topTopics
       : [
           {
             ...firstRaw,
             id: scopedFirstId,
             rank: 1,
-            title: topTopic.translatedTitle,
-            originalTitle: topTopic.originalTitle,
-            translatedTitle: topTopic.translatedTitle,
-            sourceLang: topTopic.sourceLang,
-            isTranslated: topTopic.isTranslated,
-            platform: topTopic.platform,
+            title: fullTr.translated || firstRaw.originalTitle,
+            originalTitle: firstRaw.originalTitle,
+            translatedTitle: fullTr.translated || firstRaw.originalTitle,
+            sourceLang: normalizeSourceLangCode(fullTr.sourceLang, edition.langHint),
+            isTranslated: Boolean(fullTr.isTranslated),
+            platform: localizePlatform(firstRaw, lang),
           },
         ];
 
+  const enrichedTop = enrichTranslatedTopicItems(baseTop, lang);
+  const enrichedNews = newsTranslated ? enrichTranslatedTopicItems(newsTranslated, lang) : undefined;
+  const enrichedTrends = trendsTranslated
+    ? enrichTranslatedTopicItems(trendsTranslated, lang)
+    : undefined;
+  const enrichedSns = snsTranslated ? enrichTranslatedTopicItems(snsTranslated, lang) : undefined;
+
+  const leadItem = enrichedTop[0];
+  const resolvedSourceLang = normalizeSourceLangCode(
+    leadItem.sourceLang || fullTr.sourceLang,
+    edition.langHint
+  );
+  const translatedLabel = makeConciseTopicHeadline(
+    leadItem.translatedTitle || leadItem.originalTitle,
+    firstRaw.keyword || '',
+    lang
+  );
+  const originalLabel = makeConciseTopicHeadline(
+    leadItem.originalTitle,
+    firstRaw.keyword || '',
+    resolvedSourceLang === 'KO' ? 'ko' : 'en'
+  );
+
+  const { dominantCategory, intelligence } = buildHubTopicIntelligence({
+    meta,
+    place,
+    topTopics: enrichedTop,
+    news: enrichedNews || [],
+    trends: enrichedTrends || [],
+    sns: enrichedSns || [],
+    lang,
+  });
+
+  const topTopic = {
+    rank: 1,
+    id: scopedFirstId,
+    originalLabel: originalLabel || leadItem.originalTitle,
+    translatedLabel: translatedLabel || leadItem.translatedTitle,
+    originalTitle: leadItem.originalTitle,
+    translatedTitle: leadItem.translatedTitle,
+    sourceLang: resolvedSourceLang,
+    isTranslated: Boolean(leadItem.isTranslated || fullTr.isTranslated),
+    traffic: leadItem.traffic || firstRaw.traffic || undefined,
+    channel: leadItem.channel || firstRaw.channel || firstRaw.sourceType,
+    category: leadItem.category || dominantCategory,
+    subDomain: leadItem.subDomain,
+    tone: leadItem.tone,
+    toneLabel: leadItem.toneLabel,
+    corroborationCount: leadItem.corroborationCount ?? 1,
+    crossVerified: Boolean(leadItem.crossVerified),
+    impactScore: leadItem.impactScore,
+    sourceType: leadItem.sourceType || firstRaw.sourceType,
+    platform: localizePlatform(firstRaw, lang),
+    publisher: leadItem.publisher || firstRaw.publisher,
+    url: leadItem.url || firstRaw.url,
+    publishedAt: leadItem.publishedAt || firstRaw.publishedAt,
+  };
+
+  const normalizedTopTopics = [
+    {
+      ...leadItem,
+      id: scopedFirstId,
+      rank: 1,
+      title: topTopic.translatedTitle,
+      originalTitle: topTopic.originalTitle,
+      translatedTitle: topTopic.translatedTitle,
+      sourceLang: topTopic.sourceLang,
+      isTranslated: topTopic.isTranslated,
+      platform: topTopic.platform,
+    },
+    ...enrichedTop.slice(1),
+  ];
+
+  const finalKeywords =
+    intelligence.entities && intelligence.entities.length > 0
+      ? intelligence.entities
+      : raw.keywords;
+
   return {
     buzzScore,
-    dominantCategory: topTopic.category || dominantCategory,
+    dominantCategory,
     leadHeadline: topTopic.translatedTitle,
     topTrendTitle: topTopic.translatedLabel,
     topTopic,
     topTopics: normalizedTopTopics,
-    keywords,
+    keywords: finalKeywords,
+    intelligence,
     counts: {
       news: primaryNews.length,
       sns: snsCombined.length,
@@ -1754,9 +1824,9 @@ function assembleHubTopicBundle({
     previewTopics: normalizedTopTopics.slice(0, 3),
     ...(deep
       ? {
-          news: newsTranslated || normalizedTopTopics.filter((t) => t.sourceType === 'NEWS'),
-          trends: trendsTranslated || normalizedTopTopics.filter((t) => t.sourceType === 'TREND'),
-          sns: snsTranslated || normalizedTopTopics.filter((t) => t.sourceType === 'SNS'),
+          news: enrichedNews || normalizedTopTopics.filter((t) => t.sourceType === 'NEWS'),
+          trends: enrichedTrends || normalizedTopTopics.filter((t) => t.sourceType === 'TREND'),
+          sns: enrichedSns || normalizedTopTopics.filter((t) => t.sourceType === 'SNS'),
         }
       : {}),
   };
@@ -1770,9 +1840,8 @@ async function collectTopicsForHub(meta, place, lang = 'en', deep = false) {
   }
 
   const raw = await collectRawTopicsForHub(meta, place, deep);
-  const { edition, primaryNews, trends, snsCombined, rankedRaw, keywords, dominantCategory } = raw;
+  const { edition, primaryNews, trends, snsCombined, rankedRaw, dominantCategory } = raw;
   const firstRaw = rankedRaw[0] || makeFallbackFirstRaw(meta, place, lang, dominantCategory);
-  const origShort = makeShortTrendLabel(firstRaw.originalTitle, keywords, firstRaw.keyword || '');
 
   const topSlice = rankedRaw.length > 0 ? rankedRaw.slice(0, deep ? 10 : 3) : [firstRaw];
   const newsSlice = deep ? primaryNews.slice(0, 10) : [];
@@ -1786,7 +1855,6 @@ async function collectTopicsForHub(meta, place, lang = 'en', deep = false) {
     return idx;
   };
 
-  const shortIdx = addEntry(origShort);
   const topIndices = topSlice.map((it) => addEntry(it.originalTitle || it.title));
   const newsIndices = newsSlice.map((it) => addEntry(it.originalTitle || it.title));
   const trendsIndices = trendsSlice.map((it) =>
@@ -1797,7 +1865,6 @@ async function collectTopicsForHub(meta, place, lang = 'en', deep = false) {
   );
 
   const translated = await translateBatchCached(batchEntries, lang);
-  const shortTr = translated[shortIdx];
   const fullTr = translated[topIndices[0]];
   const topTopics = topSlice.map((it, i) =>
     applyTranslationToItem(it, i + 1, translated[topIndices[i]], lang, meta.id)
@@ -1820,11 +1887,10 @@ async function collectTopicsForHub(meta, place, lang = 'en', deep = false) {
 
   const result = assembleHubTopicBundle({
     meta,
+    place,
     raw,
     lang,
     firstRaw,
-    origShort,
-    shortTr,
     fullTr,
     topTopics,
     deep,
@@ -1943,10 +2009,12 @@ function buildGlobalPulseSummary(hubs, globalSnsTags = [], blueskyItems = [], la
     })
     .sort((a, b) => b.count - a.count);
 
-  const geoIgnore = new Set([...STOPWORDS, ...SUMMARY_EXTRA_STOPWORDS]);
+  const geoIgnore = new Set();
   for (const h of hubs) {
     for (const part of [h.name, h.countryName, h.countryCode]) {
-      for (const tok of String(part || '').toLowerCase().split(/[\s,.-]+/)) {
+      const raw = String(part || '').trim().toLowerCase();
+      if (raw.length >= 2) geoIgnore.add(raw);
+      for (const tok of raw.split(/[\s,.-]+/)) {
         if (tok.length >= 2) geoIgnore.add(tok);
       }
     }
@@ -1954,18 +2022,29 @@ function buildGlobalPulseSummary(hubs, globalSnsTags = [], blueskyItems = [], la
 
   const themeMap = new Map();
   for (const h of hubs) {
-    const previewJoined = (h.previewTopics || [])
-      .slice(0, 3)
-      .map((p) => p.translatedTitle || p.title || '')
-      .join(' ');
-    const text = `${h.topTopic?.translatedLabel || ''} ${previewJoined} ${(h.keywords || []).slice(0, 4).join(' ')}`;
-    const rawTokens = text.match(/[가-힣]{2,12}|[A-Za-z][A-Za-z0-9'-]{2,17}/g) || [];
+    const hubEntities =
+      Array.isArray(h.intelligence?.entities) && h.intelligence.entities.length > 0
+        ? h.intelligence.entities
+        : extractPrecisionEntities(h.previewTopics || [], {
+            lang,
+            ignoreWords: [h.name, h.countryName, h.countryCode],
+            maxCount: 6,
+          });
+    const extraEntities = extractPrecisionEntities(
+      (h.previewTopics || []).slice(0, 3),
+      {
+        lang,
+        ignoreWords: [h.name, h.countryName, h.countryCode],
+        maxCount: 5,
+      }
+    );
+    const combinedEnts = [...hubEntities, ...extraEntities];
     const seenInHub = new Set();
-    for (const rawTok of rawTokens) {
-      const cleaned = rawTok.replace(/^['-]+|['-]+$/g, '');
+
+    for (const entity of combinedEnts) {
+      const cleaned = String(entity || '').trim();
       const key = cleaned.toLowerCase();
-      if (!cleaned || key.length < (/[가-힣]/.test(cleaned) ? 2 : 3)) continue;
-      if (/^\d+$/.test(key) || geoIgnore.has(key) || seenInHub.has(key)) continue;
+      if (!cleaned || key.length < 2 || seenInHub.has(key) || geoIgnore.has(key)) continue;
       seenInHub.add(key);
 
       let entry = themeMap.get(key);
@@ -1975,39 +2054,53 @@ function buildGlobalPulseSummary(hubs, globalSnsTags = [], blueskyItems = [], la
           countries: new Set(),
           hubIds: [],
           buzzWeight: 0,
+          impactSum: 0,
           catTally: new Map(),
+          subDomainTally: new Map(),
         };
         themeMap.set(key, entry);
       }
       entry.countries.add(h.countryCode);
       entry.hubIds.push(h.id);
       entry.buzzWeight += h.buzzScore || 50;
+      entry.impactSum += h.topTopic?.impactScore || h.buzzScore || 55;
       entry.catTally.set(
         h.dominantCategory,
         (entry.catTally.get(h.dominantCategory) || 0) + 1
       );
+      const sd = h.topTopic?.subDomain || h.intelligence?.dominantSubDomain;
+      if (sd) {
+        entry.subDomainTally.set(sd, (entry.subDomainTally.get(sd) || 0) + 1);
+      }
       if (/^[A-Z]/.test(cleaned) && !/^[A-Z]/.test(entry.keyword)) {
         entry.keyword = cleaned;
       }
     }
   }
 
+  const formatThemeEntry = (t) => {
+    const topCat =
+      [...t.catTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || 'BREAKING';
+    const topSubDomain =
+      [...t.subDomainTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || undefined;
+    const avgImpact = t.hubIds.length > 0 ? Math.round(t.impactSum / t.hubIds.length) : 60;
+    return {
+      keyword: t.keyword,
+      countryCount: t.countries.size,
+      countryCodes: [...t.countries],
+      hubIds: t.hubIds,
+      leadHubId: t.hubIds[0],
+      category: topCat,
+      subDomain: topSubDomain,
+      avgImpact,
+    };
+  };
+
   const multiCountryThemes = [...themeMap.values()]
     .filter((t) => t.countries.size >= 2)
-    .sort((a, b) => b.countries.size * 100 + b.buzzWeight - (a.countries.size * 100 + a.buzzWeight))
+    .sort((a, b) => b.countries.size * 115 + b.buzzWeight - (a.countries.size * 115 + a.buzzWeight))
     .slice(0, 8)
-    .map((t) => {
-      const topCat =
-        [...t.catTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || 'BREAKING';
-      return {
-        keyword: t.keyword,
-        countryCount: t.countries.size,
-        countryCodes: [...t.countries],
-        hubIds: t.hubIds,
-        leadHubId: t.hubIds[0],
-        category: topCat,
-      };
-    });
+    .map(formatThemeEntry);
 
   const topThemes = [...multiCountryThemes];
   if (topThemes.length < 4) {
@@ -2017,16 +2110,7 @@ function buildGlobalPulseSummary(hubs, globalSnsTags = [], blueskyItems = [], la
       .sort((a, b) => b.buzzWeight - a.buzzWeight);
     for (const t of singleCandidates) {
       usedKeys.add(t.keyword.toLowerCase());
-      const topCat =
-        [...t.catTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || 'BREAKING';
-      topThemes.push({
-        keyword: t.keyword,
-        countryCount: t.countries.size,
-        countryCodes: [...t.countries],
-        hubIds: t.hubIds,
-        leadHubId: t.hubIds[0],
-        category: topCat,
-      });
+      topThemes.push(formatThemeEntry(t));
       if (topThemes.length >= 8) break;
     }
   }
@@ -2225,15 +2309,10 @@ async function buildFreshPulseSnapshot(lang = 'en', { isCron = false, shardFilte
       });
       const firstRaw =
         raw.rankedRaw[0] || makeFallbackFirstRaw(meta, place, lang, raw.dominantCategory);
-      const origShort = makeShortTrendLabel(
-        firstRaw.originalTitle,
-        raw.keywords,
-        firstRaw.keyword || ''
-      );
       const previewLimit = meta.priorityTier === 1 ? 3 : 2;
       const previewRaw =
         raw.rankedRaw.length > 0 ? raw.rankedRaw.slice(0, previewLimit) : [firstRaw];
-      return { meta, place, raw, firstRaw, origShort, previewRaw };
+      return { meta, place, raw, firstRaw, previewRaw };
     }),
     fetchGlobalMastodonTrends(),
     fetchBlueskyTrendingTopics(8),
@@ -2249,11 +2328,10 @@ async function buildFreshPulseSnapshot(lang = 'en', { isCron = false, shardFilte
 
   const hubRefIndices = rawEntries.map((entry) => {
     const hint = entry.raw.edition.langHint;
-    const shortIdx = addEntry(entry.origShort, hint);
     const previewIndices = entry.previewRaw.map((item) =>
       addEntry(item.originalTitle || item.title, hint)
     );
-    return { shortIdx, previewIndices };
+    return { previewIndices };
   });
 
   const bskyRefIndices = (blueskyRaw || []).map((b) => addEntry(b.keyword || b.title, 'en'));
@@ -2261,9 +2339,8 @@ async function buildFreshPulseSnapshot(lang = 'en', { isCron = false, shardFilte
   const translated = await translateBatchCached(batchEntries, lang);
 
   const resolvedHubs = rawEntries.map((entry, i) => {
-    const { meta, place, raw, firstRaw, origShort, previewRaw } = entry;
-    const { shortIdx, previewIndices } = hubRefIndices[i];
-    const shortTr = translated[shortIdx];
+    const { meta, place, raw, firstRaw, previewRaw } = entry;
+    const { previewIndices } = hubRefIndices[i];
     const fullTr = translated[previewIndices[0]];
     const topTopics = previewRaw.map((item, k) =>
       applyTranslationToItem(item, k + 1, translated[previewIndices[k]], lang, meta.id)
@@ -2271,11 +2348,10 @@ async function buildFreshPulseSnapshot(lang = 'en', { isCron = false, shardFilte
 
     const topicBundle = assembleHubTopicBundle({
       meta,
+      place,
       raw,
       lang,
       firstRaw,
-      origShort,
-      shortTr,
       fullTr,
       topTopics,
       deep: false,

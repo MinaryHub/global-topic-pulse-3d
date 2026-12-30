@@ -64,6 +64,12 @@ function createCleanHubShell(hub: GlobalHub, preserveTop1: boolean): GlobalHub {
             sourceType: hub.topTopic.sourceType,
             platform: hub.topTopic.platform,
             category: hub.topTopic.category,
+            subDomain: hub.topTopic.subDomain,
+            tone: hub.topTopic.tone,
+            toneLabel: hub.topTopic.toneLabel,
+            corroborationCount: hub.topTopic.corroborationCount,
+            crossVerified: hub.topTopic.crossVerified,
+            impactScore: hub.topTopic.impactScore,
           },
         ]
       : [];
@@ -76,6 +82,7 @@ function createCleanHubShell(hub: GlobalHub, preserveTop1: boolean): GlobalHub {
     sns: [],
     trends: [],
     keywords: hub.keywords ?? [],
+    intelligence: hub.intelligence ?? null,
     weather: hub.weather ?? null,
   };
 }

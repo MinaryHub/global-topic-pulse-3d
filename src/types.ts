@@ -6,6 +6,8 @@ export type TopicSourceType = 'NEWS' | 'SNS' | 'TREND';
 
 export type TopicCategory = 'BREAKING' | 'TECH' | 'ECONOMY' | 'CULTURE' | 'SNS';
 
+export type TopicTone = 'URGENT' | 'CONTESTED' | 'POSITIVE' | 'NEUTRAL';
+
 export type RegionGroup = 'ALL' | 'APAC' | 'EUR' | 'AMER_N' | 'AMER_S' | 'MEA' | 'CUSTOM';
 
 export type MapDisplayDensity = 'AUTO' | 'COMPACT' | 'MINIMAL';
@@ -27,6 +29,13 @@ export interface TopicItem {
   sourceType: TopicSourceType;
   platform: string;
   category: TopicCategory;
+  subDomain?: string;
+  tone?: TopicTone;
+  toneLabel?: string;
+  corroborationCount?: number;
+  corroboratedBy?: string[];
+  crossVerified?: boolean;
+  impactScore?: number;
   engagement?: number;
   tags?: string[];
 }
@@ -43,6 +52,12 @@ export interface TopTopicSummary {
   traffic?: string;
   channel?: string;
   category: TopicCategory;
+  subDomain?: string;
+  tone?: TopicTone;
+  toneLabel?: string;
+  corroborationCount?: number;
+  crossVerified?: boolean;
+  impactScore?: number;
   sourceType: TopicSourceType;
   platform: string;
   publisher: string;
@@ -62,6 +77,22 @@ export interface HubVelocity {
   rankDelta: number;
   surgeState: 'NEW' | 'SURGING' | 'RISING' | 'STEADY';
   isNewLead?: boolean;
+}
+
+export interface HubCategoryMixItem {
+  category: TopicCategory;
+  sharePct: number;
+}
+
+export interface HubTopicIntelligence {
+  brief: string;
+  confidenceScore: number;
+  corroboratedTopics: number;
+  distinctPublishers: number;
+  dominantSubDomain: string;
+  dominantTone: TopicTone;
+  categoryMix: HubCategoryMixItem[];
+  entities: string[];
 }
 
 export interface GlobalHub {
@@ -93,6 +124,7 @@ export interface GlobalHub {
   topTopic?: TopTopicSummary | null;
   topTopics?: TopicItem[];
   keywords: string[];
+  intelligence?: HubTopicIntelligence | null;
   counts: {
     news: number;
     sns: number;
@@ -137,6 +169,8 @@ export interface GlobalThemeItem {
   hubIds: string[];
   leadHubId: string;
   category: TopicCategory;
+  subDomain?: string;
+  avgImpact?: number;
 }
 
 export interface RegionalLeaderItem {

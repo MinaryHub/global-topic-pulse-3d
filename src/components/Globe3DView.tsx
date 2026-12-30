@@ -836,6 +836,11 @@ const MapTrendOverlayLayer: React.FC<MapTrendOverlayLayerProps> = ({
                         {velBadge.label}
                       </span>
                     </div>
+                    {item.hub.intelligence?.dominantSubDomain && (
+                      <div className="onmap-hover-domain">
+                        {item.hub.intelligence.dominantSubDomain}
+                      </div>
+                    )}
                     <div className="onmap-pill-tooltip-title">{mainLabel}</div>
                     {showDual && top && (
                       <div className="onmap-orig-line">
@@ -896,25 +901,33 @@ const MapTrendOverlayLayer: React.FC<MapTrendOverlayLayerProps> = ({
                   <span>{top.originalLabel}</span>
                 </div>
               )}
-              {isHovered && (extraPreview.length > 0 || item.hub.keywords.length > 0) && (
-                <div className="onmap-preview-extra">
-                  {extraPreview.map((p, idx) => (
-                    <div key={p.id || idx} className="onmap-preview-row">
-                      <span className="onmap-preview-num">{copy.rankBadge(idx + 2)}</span>
-                      <span className="onmap-preview-text">{p.translatedTitle || p.title}</span>
-                    </div>
-                  ))}
-                  {item.hub.keywords.length > 0 && (
-                    <div className="onmap-preview-kws">
-                      {item.hub.keywords.slice(0, 2).map((kw) => (
-                        <span key={kw} className="onmap-preview-kw">
-                          #{kw}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
+              {isHovered &&
+                (extraPreview.length > 0 ||
+                  item.hub.keywords.length > 0 ||
+                  Boolean(item.hub.intelligence?.dominantSubDomain)) && (
+                  <div className="onmap-preview-extra">
+                    {item.hub.intelligence?.dominantSubDomain && (
+                      <div className="onmap-hover-domain">
+                        {item.hub.intelligence.dominantSubDomain}
+                      </div>
+                    )}
+                    {extraPreview.map((p, idx) => (
+                      <div key={p.id || idx} className="onmap-preview-row">
+                        <span className="onmap-preview-num">{copy.rankBadge(idx + 2)}</span>
+                        <span className="onmap-preview-text">{p.translatedTitle || p.title}</span>
+                      </div>
+                    ))}
+                    {item.hub.keywords.length > 0 && (
+                      <div className="onmap-preview-kws">
+                        {item.hub.keywords.slice(0, 2).map((kw) => (
+                          <span key={kw} className="onmap-preview-kw">
+                            #{kw}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
             </button>
           </React.Fragment>
         );

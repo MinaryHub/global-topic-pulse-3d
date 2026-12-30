@@ -136,6 +136,11 @@ export const UI_COPY = {
     channelSns: 'Social',
     keywordsLabel: 'Key Signals',
     hoverInspectHint: 'Click for full 6-source Top 10 →',
+    intelHeading: 'Topic Intelligence',
+    intelConfidence: (n: number) => `Conf ${n}%`,
+    intelCorroborated: (n: number) => `${n} multi-source`,
+    outletsCount: (n: number) => `${n} sources`,
+    filterClear: 'All',
     regions: {
       ALL: 'Global',
       APAC: 'Asia-Pacific',
@@ -234,6 +239,11 @@ export const UI_COPY = {
     channelSns: 'SNS',
     keywordsLabel: '핵심 키워드',
     hoverInspectHint: '클릭하여 6대 채널 1~10위 보기 →',
+    intelHeading: '정밀 토픽 분석',
+    intelConfidence: (n: number) => `신뢰도 ${n}%`,
+    intelCorroborated: (n: number) => `교차검증 ${n}건`,
+    outletsCount: (n: number) => `${n}개 매체`,
+    filterClear: '전체',
     regions: {
       ALL: '전 세계',
       APAC: '아시아·태평양',
