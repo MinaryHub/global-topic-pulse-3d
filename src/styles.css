@@ -1,5 +1,5 @@
 /* ============================================================================
-   PULSE 3D — Editorial Cartographic Design System (v1.6.0)
+   PULSE 3D — Surface-First Editorial Cartographic Design System (v2.0.0)
    Quiet architectural surfaces · Calibrated signal palette · Tabular precision
    ============================================================================ */
 
@@ -10,6 +10,7 @@
   /* Dark Obsidian-Graphite Cartographic Surface Tokens */
   --bg-canvas: #08090c;
   --surface-glass: rgba(14, 17, 23, 0.84);
+  --surface-flag: rgba(13, 16, 23, 0.89);
   --surface-solid: rgba(13, 16, 22, 0.96);
   --surface-elevated: rgba(255, 255, 255, 0.045);
   --surface-hover: rgba(255, 255, 255, 0.08);
@@ -40,6 +41,7 @@
 .theme-silver {
   --bg-canvas: #e3e6eb;
   --surface-glass: rgba(250, 250, 248, 0.88);
+  --surface-flag: rgba(255, 255, 255, 0.91);
   --surface-solid: rgba(252, 252, 250, 0.97);
   --surface-elevated: rgba(15, 23, 42, 0.045);
   --surface-hover: rgba(15, 23, 42, 0.075);
@@ -150,14 +152,6 @@ input:focus-visible {
   overflow: hidden;
 }
 
-.globe-leader-svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-
 .globe-loading-overlay {
   position: absolute;
   inset: 0;
@@ -239,28 +233,62 @@ input:focus-visible {
 }
 
 /* ============================================================================
-   Editorial 3-Tier On-Map Signal Hierarchy
-   Tier 1: Spotlight Dispatch Cards · Tier 2: Compact Capsules · Tier 3: Beacons
-   Zero Neon Glow · Crisp 1px Hairline Surfaces · Left Signal Spine
+   Surface-First Editorial Cartographic Map Annotations (v2.0.0)
+   Direct Coordinate Anchoring · Zero Leader Lines · Integrated Diamond Nibs
    ============================================================================ */
 
+/* Flush Surface Epicenter Anchor Dot (sits directly at true (gx, gy)) */
+.onmap-epicenter-dot {
+  --trend-color: #FF5A36;
+
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--trend-color);
+  box-shadow: 0 0 0 1.5px var(--bg-canvas);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 5;
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+.onmap-epicenter-dot.is-spotlight {
+  width: 7px;
+  height: 7px;
+}
+
+.onmap-epicenter-dot.is-emphasized {
+  width: 8px;
+  height: 8px;
+  box-shadow: 0 0 0 1.5px var(--bg-canvas), 0 0 0 3px var(--trend-color);
+}
+
+.onmap-epicenter-dot.is-dimmed {
+  opacity: 0.34;
+}
+
+/* Tier 1: Direct Surface-Anchored Editorial Map Flag */
 .onmap-trend-card {
   --trend-color: #FF5A36;
   --trend-bg: rgba(255, 90, 54, 0.11);
   --trend-border: rgba(255, 90, 54, 0.28);
   --trend-text-on-fill: #ffffff;
+  --anchor-shift-x: 0px;
 
   min-width: 158px;
   max-width: 198px;
-  padding: 6px 9px 7px 11px;
-  border-radius: 8px;
-  background: var(--surface-solid);
-  border: 1px solid var(--hairline);
-  border-left: 2.5px solid var(--trend-color);
+  padding: 7px 10px 7px 10px;
+  border-radius: 9px;
+  background: var(--surface-flag);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  border: 1px solid var(--hairline-strong);
   color: var(--fg-primary);
   box-shadow: var(--specular), var(--shadow-callout);
   cursor: pointer;
   text-align: left;
+  overflow: visible;
   transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1),
     border-color 0.15s ease,
     background-color 0.15s ease,
@@ -268,23 +296,84 @@ input:focus-visible {
   position: relative;
 }
 
+.onmap-top-accent {
+  position: absolute;
+  top: 0;
+  left: 10px;
+  right: 10px;
+  height: 2px;
+  border-radius: 0 0 2px 2px;
+  background: linear-gradient(90deg, var(--trend-color) 0%, transparent 88%);
+  opacity: 0.92;
+  pointer-events: none;
+}
+
 .onmap-trend-card.card-3d-floating {
   position: absolute;
   pointer-events: auto;
-  transform: translate(-50%, -50%);
 }
 
-.onmap-trend-card.card-3d-floating:hover {
-  transform: translate(-50%, -53%);
-  border-color: var(--hairline-strong);
-  border-left-color: var(--trend-color);
+.onmap-trend-card.card-3d-floating.anchor-above {
+  transform: translate(-50%, -100%);
 }
 
-.onmap-trend-card.card-3d-floating.selected,
-.onmap-trend-card.card-3d-floating.is-highlighted {
-  transform: translate(-50%, -53%);
+.onmap-trend-card.card-3d-floating.anchor-below {
+  transform: translate(-50%, 0%);
+}
+
+.onmap-trend-card.card-3d-floating.anchor-above:hover,
+.onmap-trend-card.card-3d-floating.anchor-above.selected,
+.onmap-trend-card.card-3d-floating.anchor-above.is-highlighted {
+  transform: translate(-50%, calc(-100% - 2px));
+  background: var(--surface-solid);
   border-color: var(--fg-secondary);
-  border-left-color: var(--trend-color);
+}
+
+.onmap-trend-card.card-3d-floating.anchor-below:hover,
+.onmap-trend-card.card-3d-floating.anchor-below.selected,
+.onmap-trend-card.card-3d-floating.anchor-below.is-highlighted {
+  transform: translate(-50%, 2px);
+  background: var(--surface-solid);
+  border-color: var(--fg-secondary);
+}
+
+/* Integrated Coordinate Diamond Nib pointing directly to (gx, gy) */
+.onmap-trend-card.card-3d-floating::after {
+  content: '';
+  position: absolute;
+  left: clamp(14px, calc(50% - var(--anchor-shift-x, 0px)), calc(100% - 14px));
+  width: 8px;
+  height: 8px;
+  background: inherit;
+  pointer-events: none;
+}
+
+.onmap-trend-card.card-3d-floating.anchor-above::after {
+  bottom: -4.5px;
+  transform: translateX(-50%) rotate(45deg);
+  border-right: 1px solid var(--hairline-strong);
+  border-bottom: 1px solid var(--hairline-strong);
+}
+
+.onmap-trend-card.card-3d-floating.anchor-below::after {
+  top: -4.5px;
+  transform: translateX(-50%) rotate(45deg);
+  border-left: 1px solid var(--hairline-strong);
+  border-top: 1px solid var(--hairline-strong);
+}
+
+.onmap-trend-card.card-3d-floating.selected.anchor-above::after,
+.onmap-trend-card.card-3d-floating.is-highlighted.anchor-above::after,
+.onmap-trend-card.card-3d-floating:hover.anchor-above::after {
+  border-right-color: var(--fg-secondary);
+  border-bottom-color: var(--fg-secondary);
+}
+
+.onmap-trend-card.card-3d-floating.selected.anchor-below::after,
+.onmap-trend-card.card-3d-floating.is-highlighted.anchor-below::after,
+.onmap-trend-card.card-3d-floating:hover.anchor-below::after {
+  border-left-color: var(--fg-secondary);
+  border-top-color: var(--fg-secondary);
 }
 
 .onmap-trend-card.is-dimmed,
@@ -342,7 +431,7 @@ input:focus-visible {
 }
 
 .onmap-trans-line {
-  font-size: 11.6px;
+  font-size: 11.5px;
   font-weight: 600;
   color: var(--fg-primary);
   line-height: 1.32;
@@ -381,7 +470,7 @@ input:focus-visible {
   flex-shrink: 0;
 }
 
-/* Hover Top 2-3 Micro-Preview Drawer inside Spotlight Cards */
+/* Hover Top 2-3 Micro-Preview Drawer inside Editorial Map Flags */
 .onmap-preview-extra {
   margin-top: 6px;
   padding-top: 6px;
@@ -440,45 +529,85 @@ input:focus-visible {
   letter-spacing: 0.01em;
 }
 
-/* Tier 2: Sleek Single-Line Compact Editorial Topic Capsule */
+/* Tier 2: Direct-Anchored Inline Cartographic Micro-Tag */
 .onmap-trend-pill {
   --trend-color: #FF5A36;
+  --anchor-shift-x: 0px;
 
   position: absolute;
   pointer-events: auto;
-  transform: translate(-50%, -50%);
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 26px;
-  max-width: 196px;
-  padding: 0 8px 0 7px;
-  border-radius: 999px;
-  background: var(--surface-glass);
+  gap: 4.5px;
+  height: 24px;
+  max-width: 176px;
+  padding: 0 8px 0 6px;
+  border-radius: 6px;
+  background: var(--surface-flag);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  border: 1px solid var(--hairline);
+  border: 1px solid var(--hairline-strong);
   box-shadow: var(--specular), var(--shadow-callout);
   color: var(--fg-primary);
-  font-size: 10.6px;
+  font-size: 10.4px;
   cursor: pointer;
   white-space: nowrap;
+  overflow: visible;
   transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1),
     border-color 0.14s ease,
     background-color 0.14s ease,
     opacity 0.16s ease;
 }
 
-.onmap-trend-pill:hover,
-.onmap-trend-pill.is-highlighted {
-  transform: translate(-50%, -56%);
+.onmap-trend-pill.anchor-above {
+  transform: translate(-50%, -100%);
+}
+
+.onmap-trend-pill.anchor-below {
+  transform: translate(-50%, 0%);
+}
+
+.onmap-trend-pill.anchor-above:hover,
+.onmap-trend-pill.anchor-above.is-highlighted {
+  transform: translate(-50%, calc(-100% - 2px));
   background: var(--surface-solid);
-  border-color: var(--hairline-strong);
+  border-color: var(--fg-secondary);
+}
+
+.onmap-trend-pill.anchor-below:hover,
+.onmap-trend-pill.anchor-below.is-highlighted {
+  transform: translate(-50%, 2px);
+  background: var(--surface-solid);
+  border-color: var(--fg-secondary);
+}
+
+.onmap-trend-pill::after {
+  content: '';
+  position: absolute;
+  left: clamp(10px, calc(50% - var(--anchor-shift-x, 0px)), calc(100% - 10px));
+  width: 5.5px;
+  height: 5.5px;
+  background: inherit;
+  pointer-events: none;
+}
+
+.onmap-trend-pill.anchor-above::after {
+  bottom: -3.2px;
+  transform: translateX(-50%) rotate(45deg);
+  border-right: 1px solid var(--hairline-strong);
+  border-bottom: 1px solid var(--hairline-strong);
+}
+
+.onmap-trend-pill.anchor-below::after {
+  top: -3.2px;
+  transform: translateX(-50%) rotate(45deg);
+  border-left: 1px solid var(--hairline-strong);
+  border-top: 1px solid var(--hairline-strong);
 }
 
 .onmap-pill-cc {
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 8.8px;
   font-weight: 600;
   color: var(--fg-muted);
   flex-shrink: 0;
@@ -486,7 +615,7 @@ input:focus-visible {
 
 .onmap-pill-city {
   font-weight: 600;
-  font-size: 10.5px;
+  font-size: 10.3px;
   color: var(--fg-primary);
   letter-spacing: -0.01em;
   flex-shrink: 0;
@@ -494,20 +623,20 @@ input:focus-visible {
 
 .onmap-pill-sep {
   color: var(--fg-faint);
-  font-size: 10px;
+  font-size: 9.8px;
   flex-shrink: 0;
 }
 
 .onmap-pill-topic {
-  font-size: 10.3px;
+  font-size: 10.1px;
   color: var(--fg-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 98px;
+  max-width: 84px;
 }
 
-/* Floating Hover Preview Tooltip above Compact Capsule */
+/* Floating Hover Preview Tooltip above/below Compact Micro-Tag */
 .onmap-pill-tooltip {
   position: absolute;
   left: 50%;
@@ -518,12 +647,17 @@ input:focus-visible {
   border-radius: 9px;
   background: var(--surface-solid);
   border: 1px solid var(--hairline-strong);
-  border-left: 2.5px solid var(--trend-color);
+  border-top: 2px solid var(--trend-color);
   box-shadow: var(--specular), var(--shadow-sidebar);
   text-align: left;
   white-space: normal;
   pointer-events: none;
   z-index: 60;
+}
+
+.onmap-trend-pill.tooltip-below .onmap-pill-tooltip {
+  bottom: auto;
+  top: calc(100% + 8px);
 }
 
 .onmap-pill-tooltip-head {
@@ -542,6 +676,23 @@ input:focus-visible {
   font-weight: 600;
   line-height: 1.34;
   color: var(--fg-primary);
+}
+
+@media (max-width: 640px) {
+  .onmap-trend-card {
+    min-width: 142px;
+    max-width: 170px;
+    padding: 6px 8px;
+  }
+
+  .onmap-trend-pill {
+    max-width: 146px;
+    height: 23px;
+  }
+
+  .onmap-pill-topic {
+    max-width: 62px;
+  }
 }
 
 /* On-Canvas Display Density Switcher (Bottom-Right above Dock) */

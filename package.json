@@ -1,6 +1,6 @@
 {
   "name": "global-topic-pulse-3d",
-  "version": "1.9.0",
+  "version": "2.0.0",
   "description": "Real-time global news, search trends, and SNS pulse visualized in vivid color directly over a key-free standalone 3D WebGL globe and vector map.",
   "private": true,
   "type": "module",

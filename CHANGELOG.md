@@ -2,6 +2,14 @@
 
 All notable changes to **Global Topic Pulse 3D** are documented in this file following [Semantic Versioning](https://semver.org/).
 
+## [2.0.0] - 2026-12-30
+
+### Changed
+- **Surface-First Editorial Cartographic Redesign (Zero 3D Bars / Zero Leader Lines)**: Completely removed vertical 3D `CylinderGeometry` bars, elevated sphere pins, and detached `<svg>` pointer leader lines on both the 3D WebGL Globe and 2D Vector Map.
+- **Live Natural Earth Territory Choropleth & Illuminated Sovereign Borders**: Active nations across all 195 countries now radiate subtle category-calibrated choropleth washes directly inside their real geographic polygons on the Slate/Paper Earth surface, paired with crisp illuminated sovereign borders for selected, theme-highlighted, and top surging countries.
+- **Surface-Flush Seismic / Radar Epicenters**: Replaced protruding sticks with tangent-aligned flush core discs, hairline target rings, and organic expanding seismic radar ripples hugging the sphere curvature (`EARTH_RADIUS + 0.16..0.25`) with wide invisible surface raycast hit-discs.
+- **Direct Coordinate-Anchored Editorial Map Flags & Inline Micro-Tags**: Rebuilt the on-map annotation layout solver (`layoutDirectAnchoredCards`) so every Spotlight Editorial Flag and Inline Cartographic Micro-Tag anchors directly at its city's exact geographic coordinate `(gx, gy)` via an integrated diamond coordinate nib (`--anchor-shift-x`) with guaranteed zero card/panel overlap.
+
 ## [1.9.0] - 2026-12-30
 
 ### Added

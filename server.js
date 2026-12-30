@@ -31,15 +31,30 @@ try {
   if (err?.code !== 'ENOENT') throw err;
 }
 
-let pkg = { name: 'global-topic-pulse-3d', version: '1.9.0' };
+let pkg = { name: 'global-topic-pulse-3d', version: '2.0.0' };
 try {
   pkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf-8'));
 } catch {
   // Fallback in Vercel serverless bundles if package.json is outside __dirname
 }
-const APP_VERSION = pkg.version || '1.9.0';
+const APP_VERSION = pkg.version || '2.0.0';
 
 const RELEASE_HISTORY = [
+  {
+    version: '2.0.0',
+    date: '2026-12-30',
+    tag: 'v2.0.0',
+    highlightsEn: [
+      'Complete Surface-First Editorial Cartographic Redesign: removed all 3D protruding bars/cylinders and detached SVG pointer leader lines across both the 3D WebGL Globe and 2D Vector Map',
+      'Live Natural Earth Territory Choropleth & Illuminated Sovereign Borders painted directly onto the calm Slate/Paper Earth surface across all 195 countries scaled by live momentum',
+      'Surface-Flush Seismic/Radar Epicenter Nodes hugging sphere curvature with organic expanding ripples and direct coordinate-anchored Editorial Map Flags & Inline Micro-Tags',
+    ],
+    highlightsKo: [
+      '지표면 통합형 에디토리얼 카토그래피 전면 리디자인: 3D 지구본·2D 벡터 지도에서 지구 밖으로 솟는 3D 막대 기둥과 지시선 연결선을 완전히 제거',
+      '전 세계 195개국 실시간 모멘텀에 따라 차분한 슬레이트·페이퍼 지표면 자체에 은은한 카테고리 코로플레스 채색과 활성 국경 하이라이트를 직접 렌더링',
+      '구체 곡면에 밀착해 파동하는 지진·레이더 진원지 노드와 실제 지리 좌표에 다이아몬드 앵커로 직결되는 에디토리얼 맵 플래그·인라인 마이크로 태그 도입',
+    ],
+  },
   {
     version: '1.9.0',
     date: '2026-12-30',
@@ -2354,6 +2369,7 @@ async function buildPulseSnapshot(lang = 'en', optsOrForce = false) {
       if (stored.ageMs < SNAPSHOT_FRESH_TTL_MS) {
         const freshPayload = {
           ...stored.payload,
+          version: APP_VERSION,
           summary: stored.payload.summary
             ? {
                 ...stored.payload.summary,
@@ -2371,6 +2387,7 @@ async function buildPulseSnapshot(lang = 'en', optsOrForce = false) {
         triggerBackgroundRevalidate(lang);
         const stalePayload = {
           ...stored.payload,
+          version: APP_VERSION,
           summary: stored.payload.summary
             ? {
                 ...stored.payload.summary,
