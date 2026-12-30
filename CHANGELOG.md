@@ -2,6 +2,22 @@
 
 All notable changes to **Global Topic Pulse 3D** are documented in this file following [Semantic Versioning](https://semver.org/).
 
+## [1.8.0] - 2026-12-30
+
+### Added
+- **73 Global Hubs Across 72 Countries/Territories + 6 Real-Time Sources**: Expanded pre-loaded coverage to 73 hubs across 72 countries/territories (on top of 177 directly clickable countries) and integrated 6 zero-key live channels: Google News National Top Edition RSS, Google News Local City RSS, Google Trends Geo Daily Surge RSS, Wikimedia Country Top Readership API, Bluesky Live Trending Topics API, and Mastodon + Hacker News.
+- **Multi-`q` `POST` Batch Translation Pipeline**: Upgraded translation to batched `POST` calls so all 73 hubs (including Top 1–3 `previewTopics` per hub) translate cleanly in a single fast wave without hitting single-request `429` rate limits.
+- **3-Tier Spatial Topic Hierarchy & Display Density Switcher**: Replaced uniform map cards with Spotlight Dispatch Cards (left category spine + surge velocity badge), sleek single-line Compact Editorial Topic Capsules, and precision 3D/2D Beacons, paired with an on-canvas `Smart` / `Compact` / `Beacons` switcher and Hover Top 1–3 instant previews.
+- **Cross-Border Theme Focus Mode & Dynamic Resonance Arcs**: Clicking any cross-border theme in `GlobalSummaryPanel` dims unrelated markers and renders geodesic resonance arcs connecting the participating countries in real time, plus a new `6 Sources` telemetry tab and live Global Social Pulse links.
+- **4-Channel Multi-Source Right Sidebar**: Upgraded the Right Sidebar with `Top 10`, `News`, `Surge · Wiki`, and `Social` tabs, Key Signal `#keyword` chips, and tabular search/readership velocity badges.
+
+## [1.7.0] - 2026-12-30
+
+### Added
+- **50 Global Hubs Across 49 Countries/Territories**: Expanded real-time pre-loaded global coverage from 18 hubs (17 countries) to 50 hubs spanning North America, Europe, Asia-Pacific, South America, and Middle East & Africa, with fast two-tier collection and single-call summary translation to stay well under Vercel serverless limits.
+- **Overall Global Trend Summary Panel (`GlobalSummaryPanel`)**: Added a collapsible editorial briefing panel in the top-left perimeter showing tracked country count, a bilingual synthesized global trend digest (`EN` / `한`), an interactive 5-color category share spectrum bar, clickable cross-border converging theme chips (cycling across participating countries), and 5-continent `#1` regional leaders.
+- **Zoom-Adaptive Cartographic Decluttering & Safe-Zone Avoidance**: All 50 hubs render precision 3D needle beacons and 2D pinpoints, while `#1` floating callout cards dynamically scale with camera zoom and avoid overlapping the Global Summary Panel or Right Sidebar.
+
 ## [1.6.0] - 2026-12-30
 
 ### Changed

@@ -8,6 +8,8 @@ export type TopicCategory = 'BREAKING' | 'TECH' | 'ECONOMY' | 'CULTURE' | 'SNS';
 
 export type RegionGroup = 'ALL' | 'APAC' | 'EUR' | 'AMER_N' | 'AMER_S' | 'MEA' | 'CUSTOM';
 
+export type MapDisplayDensity = 'AUTO' | 'COMPACT' | 'MINIMAL';
+
 export interface TopicItem {
   id: string;
   rank?: number;
@@ -18,6 +20,7 @@ export interface TopicItem {
   isTranslated: boolean;
   keyword?: string;
   traffic?: string;
+  channel?: string;
   publisher: string;
   url: string;
   publishedAt: string;
@@ -37,6 +40,8 @@ export interface TopTopicSummary {
   translatedTitle: string;
   sourceLang: string;
   isTranslated: boolean;
+  traffic?: string;
+  channel?: string;
   category: TopicCategory;
   sourceType: TopicSourceType;
   platform: string;
@@ -110,6 +115,61 @@ export interface GlobalSnsTag {
   uses: number;
 }
 
+export interface GlobalCategoryShare {
+  category: TopicCategory;
+  count: number;
+  sharePct: number;
+}
+
+export interface GlobalThemeItem {
+  keyword: string;
+  countryCount: number;
+  countryCodes: string[];
+  hubIds: string[];
+  leadHubId: string;
+  category: TopicCategory;
+}
+
+export interface RegionalLeaderItem {
+  region: RegionGroup;
+  hubCount: number;
+  hubId: string;
+  hubName: string;
+  countryCode: string;
+  countryName: string;
+  category: TopicCategory;
+  headline: string;
+  buzzScore: number;
+}
+
+export interface GlobalSourceStat {
+  id: string;
+  label: string;
+  count: number;
+  unit: string;
+  color: string;
+}
+
+export interface GlobalSocialPulseItem {
+  label: string;
+  platform: string;
+  url: string;
+  meta?: string;
+}
+
+export interface GlobalPulseSummary {
+  totalCountries: number;
+  totalHubs: number;
+  totalSignals: number;
+  avgBuzzScore: number;
+  categoryBreakdown: GlobalCategoryShare[];
+  topThemes: GlobalThemeItem[];
+  regionalLeaders: RegionalLeaderItem[];
+  sourceBreakdown?: GlobalSourceStat[];
+  socialPulse?: GlobalSocialPulseItem[];
+  digest: string;
+}
+
 export interface PulseResponse {
   version: string;
   lang: Lang;
@@ -117,6 +177,7 @@ export interface PulseResponse {
   hubs: GlobalHub[];
   arcs: ResonanceArc[];
   globalSnsTags: GlobalSnsTag[];
+  summary?: GlobalPulseSummary;
 }
 
 export interface AutocompletePrediction {

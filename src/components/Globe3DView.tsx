@@ -11,6 +11,7 @@ import type {
   AutocompletePrediction,
   GlobalHub,
   Lang,
+  MapDisplayDensity,
   MonotoneTheme,
   ResonanceArc,
 } from '../types';
@@ -43,6 +44,11 @@ interface Globe3DViewProps {
   showArcs: boolean;
   isOrbiting: boolean;
   rightSidebarOpen?: boolean;
+  leftSummaryOpen?: boolean;
+  displayDensity?: MapDisplayDensity;
+  onChangeDisplayDensity?: (mode: MapDisplayDensity) => void;
+  highlightedHubIds?: string[];
+  activeThemeKeyword?: string | null;
   cameraCommand: {
     seq: number;
     preset: CameraPreset;
@@ -53,6 +59,7 @@ interface Globe3DViewProps {
 interface ProjectedCard {
   hub: GlobalHub;
   rank: number;
+  tier: 'SPOTLIGHT' | 'COMPACT';
   gx: number;
   gy: number;
   cx: number;
@@ -302,35 +309,224 @@ function buildSphericalArcPoints(
   return pts;
 }
 
+function buildThemeResonanceArcs(
+  hubs: GlobalHub[],
+  highlightedHubIds: string[] | undefined,
+  themeKeyword: string | null | undefined
+): ResonanceArc[] {
+  if (!highlightedHubIds || highlightedHubIds.length < 2) return [];
+  const byId = new Map(hubs.map((h) => [h.id, h]));
+  const matched = highlightedHubIds
+    .map((id) => byId.get(id))
+    .filter((h): h is GlobalHub => Boolean(h));
+  if (matched.length < 2) return [];
+  const lead = matched[0];
+  const out: ResonanceArc[] = [];
+  for (let i = 1; i < Math.min(matched.length, 10); i++) {
+    const target = matched[i];
+    out.push({
+      id: `theme-arc-${lead.id}::${target.id}`,
+      fromId: lead.id,
+      toId: target.id,
+      fromName: lead.name,
+      toName: target.name,
+      from: lead.position,
+      to: target.position,
+      topic: themeKeyword ? `#${themeKeyword}` : lead.dominantCategory,
+      category: lead.dominantCategory,
+    });
+  }
+  return out;
+}
+
+function selectDeclutteredCards(
+  candidates: ProjectedCard[],
+  selectedId: string | undefined,
+  density: MapDisplayDensity,
+  zoomT: number,
+  width: number,
+  highlightedHubIds?: string[]
+): ProjectedCard[] {
+  if (candidates.length === 0) return [];
+  const hlSet = new Set(highlightedHubIds || []);
+
+  if (density === 'MINIMAL') {
+    const kept: ProjectedCard[] = [];
+    for (const item of candidates) {
+      const isSelected = Boolean(selectedId && item.hub.id === selectedId);
+      const isCustom = item.hub.region === 'CUSTOM';
+      if (isSelected || isCustom || (hlSet.has(item.hub.id) && kept.length < 4)) {
+        kept.push({ ...item, tier: 'SPOTLIGHT' });
+      }
+    }
+    return kept;
+  }
+
+  const sorted = [...candidates].sort((a, b) => {
+    const aSel = selectedId && a.hub.id === selectedId ? 0 : 1;
+    const bSel = selectedId && b.hub.id === selectedId ? 0 : 1;
+    if (aSel !== bSel) return aSel - bSel;
+    const aCust = a.hub.region === 'CUSTOM' ? 0 : 1;
+    const bCust = b.hub.region === 'CUSTOM' ? 0 : 1;
+    if (aCust !== bCust) return aCust - bCust;
+    const aHl = hlSet.has(a.hub.id) ? 0 : 1;
+    const bHl = hlSet.has(b.hub.id) ? 0 : 1;
+    if (aHl !== bHl) return aHl - bHl;
+    return a.rank - b.rank;
+  });
+
+  if (density === 'COMPACT') {
+    const maxCards = width < 640 ? 11 : 26;
+    const minDist = width < 640 ? 64 : 42;
+    const minDistSq = minDist * minDist;
+    const accepted: ProjectedCard[] = [];
+    for (const item of sorted) {
+      const isSelected = Boolean(selectedId && item.hub.id === selectedId);
+      const isCustom = item.hub.region === 'CUSTOM';
+      if (!isSelected && !isCustom && accepted.length >= maxCards) break;
+      if (!isSelected && !isCustom) {
+        let tooClose = false;
+        for (const acc of accepted) {
+          const dx = item.gx - acc.gx;
+          const dy = item.gy - acc.gy;
+          if (dx * dx + dy * dy < minDistSq) {
+            tooClose = true;
+            break;
+          }
+        }
+        if (tooClose) continue;
+      }
+      accepted.push({ ...item, tier: isSelected || isCustom ? 'SPOTLIGHT' : 'COMPACT' });
+    }
+    return accepted;
+  }
+
+  // AUTO (Smart 3-Tier Hierarchy: Pass 1 Spotlight Cards + Pass 2 Compact Capsules)
+  const baseSpot = width < 640 ? Math.round(3 + zoomT * 2) : Math.round(6 + zoomT * 5);
+  const maxSpot = hlSet.size > 0 ? Math.max(baseSpot, Math.min(8, hlSet.size + 2)) : baseSpot;
+  const spotMinDist = width < 640 ? 112 - zoomT * 30 : 96 - zoomT * 32;
+  const spotMinDistSq = spotMinDist * spotMinDist;
+
+  const accepted: ProjectedCard[] = [];
+  const acceptedIds = new Set<string>();
+
+  for (const item of sorted) {
+    const isSelected = Boolean(selectedId && item.hub.id === selectedId);
+    const isCustom = item.hub.region === 'CUSTOM';
+    const isHl = hlSet.has(item.hub.id);
+    if (!isSelected && !isCustom && accepted.length >= maxSpot) break;
+    if (!isSelected && !isCustom) {
+      const distThreshSq = isHl ? spotMinDistSq * 0.55 : spotMinDistSq;
+      let tooClose = false;
+      for (const acc of accepted) {
+        const dx = item.gx - acc.gx;
+        const dy = item.gy - acc.gy;
+        if (dx * dx + dy * dy < distThreshSq) {
+          tooClose = true;
+          break;
+        }
+      }
+      if (tooClose) continue;
+    }
+    accepted.push({ ...item, tier: 'SPOTLIGHT' });
+    acceptedIds.add(item.hub.id);
+  }
+
+  const maxCompact = width < 640 ? Math.round(5 + zoomT * 4) : Math.round(13 + zoomT * 10);
+  const pillMinDist = width < 640 ? 68 - zoomT * 20 : 46 - zoomT * 18;
+  const pillMinDistSq = pillMinDist * pillMinDist;
+  let compactCount = 0;
+
+  for (const item of sorted) {
+    if (compactCount >= maxCompact) break;
+    if (acceptedIds.has(item.hub.id)) continue;
+    let tooClose = false;
+    for (const acc of accepted) {
+      const dx = item.gx - acc.gx;
+      const dy = item.gy - acc.gy;
+      if (dx * dx + dy * dy < pillMinDistSq) {
+        tooClose = true;
+        break;
+      }
+    }
+    if (tooClose) continue;
+    accepted.push({ ...item, tier: 'COMPACT' });
+    acceptedIds.add(item.hub.id);
+    compactCount += 1;
+  }
+
+  return accepted;
+}
+
+function getCardDims(tier: 'SPOTLIGHT' | 'COMPACT', width: number): { w: number; h: number } {
+  if (tier === 'COMPACT') {
+    return width < 640 ? { w: 152, h: 28 } : { w: 196, h: 30 };
+  }
+  return width < 640 ? { w: 172, h: 82 } : { w: 202, h: 86 };
+}
+
 function repelProjectedCards(
   items: ProjectedCard[],
   width: number,
   height: number,
-  rightInset = 0
+  rightInset = 0,
+  leftSummaryOpen = false
 ): ProjectedCard[] {
-  const marginX = width < 640 ? 94 : 116;
-  const maxRight = Math.max(marginX + 60, width - rightInset - marginX);
   const topBound = width < 640 ? 196 : 86;
-  const bottomBound = height - 82;
-  const boxW = width < 640 ? 172 : 208;
-  const boxH = 72;
+  const bottomBound = height - 86;
+  const avoidTopLeft = leftSummaryOpen && width >= 960;
+  const summaryBottomPx = width <= 1180 ? 542 : 518;
+  const summaryRightPx = 362;
 
-  for (let iter = 0; iter < 6; iter++) {
+  const clampAndAvoid = (item: ProjectedCard) => {
+    const dim = getCardDims(item.tier, width);
+    const minX = dim.w / 2 + 12;
+    const maxX = Math.max(minX + 40, width - rightInset - dim.w / 2 - 12);
+    const minY = topBound + dim.h / 2 - 14;
+    const maxY = Math.max(minY + 40, bottomBound - dim.h / 2 + 12);
+
+    item.cx = Math.min(Math.max(item.cx, minX), maxX);
+    item.cy = Math.min(Math.max(item.cy, minY), maxY);
+
+    if (avoidTopLeft) {
+      const safeRight = summaryRightPx + dim.w / 2;
+      const safeBottom = summaryBottomPx + dim.h / 2;
+      if (item.cx < safeRight && item.cy < safeBottom) {
+        const dxPush = safeRight - item.cx;
+        const dyPush = safeBottom - item.cy;
+        if (dxPush <= dyPush && safeRight <= maxX) {
+          item.cx = safeRight;
+        } else if (safeBottom <= maxY) {
+          item.cy = safeBottom;
+        } else {
+          item.cx = Math.min(safeRight, maxX);
+        }
+      }
+      item.cx = Math.min(Math.max(item.cx, minX), maxX);
+      item.cy = Math.min(Math.max(item.cy, minY), maxY);
+    }
+  };
+
+  for (let iter = 0; iter < 12; iter++) {
     for (let i = 0; i < items.length; i++) {
       for (let j = i + 1; j < items.length; j++) {
         const a = items[i];
         const b = items[j];
+        const dimA = getCardDims(a.tier, width);
+        const dimB = getCardDims(b.tier, width);
+        const reqX = (dimA.w + dimB.w) / 2 + 6;
+        const reqY = (dimA.h + dimB.h) / 2 + 6;
         const dx = b.cx - a.cx;
         const dy = b.cy - a.cy;
-        const overlapX = boxW - Math.abs(dx);
-        const overlapY = boxH - Math.abs(dy);
+        const overlapX = reqX - Math.abs(dx);
+        const overlapY = reqY - Math.abs(dy);
         if (overlapX > 0 && overlapY > 0) {
           if (overlapY <= overlapX) {
-            const push = (overlapY / 2 + 2) * (dy >= 0 ? 1 : -1);
+            const push = (overlapY / 2 + 1.5) * (dy >= 0 ? 1 : -1);
             a.cy -= push;
             b.cy += push;
           } else {
-            const push = (overlapX / 2 + 2) * (dx >= 0 ? 1 : -1);
+            const push = (overlapX / 2 + 1.5) * (dx >= 0 ? 1 : -1);
             a.cx -= push;
             b.cx += push;
           }
@@ -338,8 +534,7 @@ function repelProjectedCards(
       }
     }
     for (const item of items) {
-      item.cx = Math.min(Math.max(item.cx, marginX), maxRight);
-      item.cy = Math.min(Math.max(item.cy, topBound), bottomBound);
+      clampAndAvoid(item);
     }
   }
   return items;
@@ -373,6 +568,249 @@ function disposeObject3D(obj: THREE.Object3D) {
 }
 
 // ---------------------------------------------------------------------------
+// Shared 3-Tier Map Overlay Layer (Leader SVG + Spotlight Cards + Compact Capsules + Hover Preview)
+// ---------------------------------------------------------------------------
+interface MapTrendOverlayLayerProps {
+  prefix: '2d' | '3d';
+  stageSize: { w: number; h: number };
+  projectedCards: ProjectedCard[];
+  selectedHub: GlobalHub | null;
+  highlightedHubIds?: string[];
+  lang: Lang;
+  onSelectHub: (hub: GlobalHub) => void;
+}
+
+const MapTrendOverlayLayer: React.FC<MapTrendOverlayLayerProps> = ({
+  prefix,
+  stageSize,
+  projectedCards,
+  selectedHub,
+  highlightedHubIds,
+  lang,
+  onSelectHub,
+}) => {
+  const copy = UI_COPY[lang];
+  const [hoveredHubId, setHoveredHubId] = useState<string | null>(null);
+  const hlSet = new Set(highlightedHubIds || []);
+  const hasThemeHighlight = hlSet.size > 0;
+
+  if (stageSize.w <= 0 || projectedCards.length === 0) return null;
+
+  return (
+    <div
+      className="globe-3d-trend-overlay"
+      aria-label={`Live ${prefix.toUpperCase()} global trend overlays`}
+    >
+      <svg
+        className="globe-leader-svg"
+        width={stageSize.w}
+        height={stageSize.h}
+        viewBox={`0 0 ${stageSize.w} ${stageSize.h}`}
+      >
+        {projectedCards.map((item) => {
+          const theme = CATEGORY_THEME[item.hub.dominantCategory] ?? CATEGORY_THEME.BREAKING;
+          const isSelected = selectedHub?.id === item.hub.id;
+          const isHighlighted = hlSet.has(item.hub.id);
+          const isHovered = hoveredHubId === item.hub.id;
+          const isDimmed = hasThemeHighlight && !isHighlighted && !isSelected && !isHovered;
+          const lineOpacity = isSelected || isHighlighted || isHovered ? 0.85 : isDimmed ? 0.14 : item.tier === 'SPOTLIGHT' ? 0.42 : 0.28;
+          return (
+            <g key={`leader-${prefix}-${item.hub.id}`}>
+              <line
+                x1={item.gx}
+                y1={item.gy}
+                x2={item.cx}
+                y2={item.cy}
+                stroke={theme.color}
+                strokeOpacity={lineOpacity}
+                strokeWidth={isSelected || isHighlighted ? 1.4 : 0.95}
+              />
+              <circle
+                cx={item.gx}
+                cy={item.gy}
+                r={isSelected || isHighlighted ? 7 : item.tier === 'SPOTLIGHT' ? 5.5 : 4.2}
+                fill="none"
+                stroke={theme.color}
+                strokeOpacity={isDimmed ? 0.2 : isSelected || isHighlighted ? 0.88 : 0.46}
+                strokeWidth="1"
+              />
+              <circle
+                cx={item.gx}
+                cy={item.gy}
+                r={isSelected || isHighlighted ? 3.2 : item.tier === 'SPOTLIGHT' ? 2.4 : 2}
+                fill={theme.color}
+                fillOpacity={isDimmed ? 0.35 : 0.95}
+              />
+            </g>
+          );
+        })}
+      </svg>
+
+      {projectedCards.map((item) => {
+        const isSelected = selectedHub?.id === item.hub.id;
+        const isHighlighted = hlSet.has(item.hub.id);
+        const isHovered = hoveredHubId === item.hub.id;
+        const isDimmed = hasThemeHighlight && !isHighlighted && !isSelected;
+        const catTheme = CATEGORY_THEME[item.hub.dominantCategory] ?? CATEGORY_THEME.BREAKING;
+        const styleVars = getTrendStyleVars(item.hub);
+        const top = item.hub.topTopic;
+        const mainLabel = top?.translatedLabel || item.hub.topTrendTitle || item.hub.leadHeadline;
+        const showDual = Boolean(
+          top?.isTranslated &&
+            top.originalLabel &&
+            top.translatedLabel &&
+            top.originalLabel !== top.translatedLabel
+        );
+        const extraPreview = (item.hub.previewTopics || []).slice(1, 3);
+        const zVal = isHovered ? 52 : isSelected ? 42 : isHighlighted ? 36 : item.tier === 'SPOTLIGHT' ? Math.max(12, 32 - item.rank) : Math.max(2, 14 - Math.floor(item.rank / 4));
+
+        if (item.tier === 'COMPACT') {
+          return (
+            <button
+              key={`pill-${prefix}-${item.hub.id}`}
+              type="button"
+              className={`onmap-trend-pill tier-compact ${isSelected ? 'selected' : ''} ${isHighlighted ? 'is-highlighted' : ''} ${isDimmed ? 'is-dimmed' : ''}`}
+              style={{
+                ...styleVars,
+                left: `${item.cx}px`,
+                top: `${item.cy}px`,
+                zIndex: zVal,
+              }}
+              onClick={() => onSelectHub(item.hub)}
+              onMouseEnter={() => setHoveredHubId(item.hub.id)}
+              onMouseLeave={() => setHoveredHubId((prev) => (prev === item.hub.id ? null : prev))}
+            >
+              <span className="onmap-cat-dot" style={{ background: catTheme.color }} />
+              <span className="onmap-pill-cc">{item.hub.countryCode}</span>
+              <span className="onmap-pill-city">{item.hub.name}</span>
+              <span className="onmap-pill-sep">·</span>
+              <span className="onmap-pill-topic">{mainLabel}</span>
+
+              {isHovered && (
+                <div className="onmap-pill-tooltip" role="tooltip">
+                  <div className="onmap-pill-tooltip-head">
+                    <span>
+                      {item.hub.name} ({item.hub.countryCode})
+                    </span>
+                    <span className="onmap-velocity-pill">
+                      {top?.traffic ? `▲ ${top.traffic}` : `${item.hub.buzzScore}`}
+                    </span>
+                  </div>
+                  <div className="onmap-pill-tooltip-title">{mainLabel}</div>
+                  {showDual && top && (
+                    <div className="onmap-orig-line">
+                      <span className="onmap-orig-lang">{top.sourceLang}</span>
+                      <span>{top.originalLabel}</span>
+                    </div>
+                  )}
+                  {extraPreview.length > 0 && (
+                    <div className="onmap-preview-extra">
+                      {extraPreview.map((p, idx) => (
+                        <div key={p.id || idx} className="onmap-preview-row">
+                          <span className="onmap-preview-num">{copy.rankBadge(idx + 2)}</span>
+                          <span className="onmap-preview-text">{p.translatedTitle || p.title}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div className="onmap-preview-hint">{copy.hoverInspectHint}</div>
+                </div>
+              )}
+            </button>
+          );
+        }
+
+        return (
+          <button
+            key={`card-${prefix}-${item.hub.id}`}
+            type="button"
+            className={`onmap-trend-card tier-spotlight card-3d-floating ${isSelected ? 'selected' : ''} ${isHighlighted ? 'is-highlighted' : ''} ${isDimmed ? 'is-dimmed' : ''}`}
+            style={{
+              ...styleVars,
+              left: `${item.cx}px`,
+              top: `${item.cy}px`,
+              zIndex: zVal,
+            }}
+            onClick={() => onSelectHub(item.hub)}
+            onMouseEnter={() => setHoveredHubId(item.hub.id)}
+            onMouseLeave={() => setHoveredHubId((prev) => (prev === item.hub.id ? null : prev))}
+          >
+            <div className="onmap-card-head">
+              <span className="onmap-cat-dot" style={{ background: catTheme.color }} />
+              <span className="onmap-city">{item.hub.name}</span>
+              <span className="onmap-cc">{item.hub.countryCode}</span>
+              <span className="onmap-velocity-pill">
+                {top?.traffic ? `▲ ${top.traffic}` : `${item.hub.buzzScore}`}
+              </span>
+            </div>
+            <div className="onmap-trans-line">{mainLabel}</div>
+            {showDual && top && (
+              <div className="onmap-orig-line">
+                <span className="onmap-orig-lang">{top.sourceLang}</span>
+                <span>{top.originalLabel}</span>
+              </div>
+            )}
+            {isHovered && (extraPreview.length > 0 || item.hub.keywords.length > 0) && (
+              <div className="onmap-preview-extra">
+                {extraPreview.map((p, idx) => (
+                  <div key={p.id || idx} className="onmap-preview-row">
+                    <span className="onmap-preview-num">{copy.rankBadge(idx + 2)}</span>
+                    <span className="onmap-preview-text">{p.translatedTitle || p.title}</span>
+                  </div>
+                ))}
+                {item.hub.keywords.length > 0 && (
+                  <div className="onmap-preview-kws">
+                    {item.hub.keywords.slice(0, 2).map((kw) => (
+                      <span key={kw} className="onmap-preview-kw">
+                        #{kw}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+};
+
+interface MapDensitySwitcherProps {
+  displayDensity: MapDisplayDensity;
+  onChange?: (mode: MapDisplayDensity) => void;
+  lang: Lang;
+}
+
+const MapDensitySwitcher: React.FC<MapDensitySwitcherProps> = ({
+  displayDensity,
+  onChange,
+  lang,
+}) => {
+  if (!onChange) return null;
+  const copy = UI_COPY[lang];
+  const modes: Array<{ id: MapDisplayDensity; label: string }> = [
+    { id: 'AUTO', label: copy.densityAuto },
+    { id: 'COMPACT', label: copy.densityCompact },
+    { id: 'MINIMAL', label: copy.densityMinimal },
+  ];
+  return (
+    <div className="map-density-switcher" role="group" aria-label={copy.densityLabel}>
+      {modes.map((m) => (
+        <button
+          key={m.id}
+          type="button"
+          className={`density-btn ${displayDensity === m.id ? 'active' : ''}`}
+          onClick={() => onChange(m.id)}
+        >
+          {m.label}
+        </button>
+      ))}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
 // 2D Interactive Natural Earth Vector Map Sub-View (Zero External API)
 // ---------------------------------------------------------------------------
 interface VectorMap2DProps {
@@ -385,6 +823,11 @@ interface VectorMap2DProps {
   lang: Lang;
   showArcs: boolean;
   rightSidebarOpen?: boolean;
+  leftSummaryOpen?: boolean;
+  displayDensity?: MapDisplayDensity;
+  onChangeDisplayDensity?: (mode: MapDisplayDensity) => void;
+  highlightedHubIds?: string[];
+  activeThemeKeyword?: string | null;
   cameraCommand: {
     seq: number;
     preset: CameraPreset;
@@ -402,11 +845,16 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
   lang,
   showArcs,
   rightSidebarOpen = false,
+  leftSummaryOpen = false,
+  displayDensity = 'AUTO',
+  onChangeDisplayDensity,
+  highlightedHubIds,
+  activeThemeKeyword,
   cameraCommand,
 }) => {
-  const copy = UI_COPY[lang];
   const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const projectedAnchorsRef = useRef<Array<{ hub: GlobalHub; gx: number; gy: number }>>([]);
   const viewStateRef = useRef({ centerLng: 16, centerLat: 20, zoom: 1.05 });
   const dragRef = useRef<{
     active: boolean;
@@ -514,13 +962,15 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
       }
     }
 
-    // 2D Resonance Arcs (Hidden by default; shown only when toggled on)
-    if (showArcs) {
-      for (const arc of arcs) {
+    // 2D Resonance Arcs: show dynamic theme arcs when a cross-border theme is focused, or all arcs when toggled on
+    const themeArcs = buildThemeResonanceArcs(hubs, highlightedHubIds, activeThemeKeyword);
+    const effectiveArcs = themeArcs.length > 0 ? themeArcs : showArcs ? arcs : [];
+    if (effectiveArcs.length > 0) {
+      for (const arc of effectiveArcs) {
         const p1 = proj([arc.from.lng, arc.from.lat]);
         const p2 = proj([arc.to.lng, arc.to.lat]);
         if (!p1 || !p2) continue;
-        if (Math.abs(p2[0] - p1[0]) > w * 0.65) continue;
+        if (Math.abs(p2[0] - p1[0]) > w * 0.72) continue;
         const theme = CATEGORY_THEME[arc.category] ?? CATEGORY_THEME.BREAKING;
         const midX = (p1[0] + p2[0]) / 2;
         const dist = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]);
@@ -530,38 +980,86 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
         ctx.moveTo(p1[0], p1[1]);
         ctx.quadraticCurveTo(midX, midY, p2[0], p2[1]);
         ctx.strokeStyle = theme.color;
-        ctx.globalAlpha = 0.52;
-        ctx.lineWidth = 1.25;
+        ctx.globalAlpha = themeArcs.length > 0 ? 0.74 : 0.52;
+        ctx.lineWidth = themeArcs.length > 0 ? 1.55 : 1.25;
         ctx.stroke();
         ctx.globalAlpha = 1;
       }
     }
 
-    // Project hubs for Top-1 on-map editorial callout cards
+    // Project all 73 hubs: draw precision pinpoints for every hub, then 3-tier declutter
     const rightInset = rightSidebarOpen && w >= 960 ? 434 : 0;
-    const marginX = w < 640 ? 94 : 116;
+    const marginX = w < 640 ? 90 : 112;
     const maxRight = Math.max(marginX + 60, w - rightInset - marginX);
     const topBound = w < 640 ? 196 : 86;
-    const bottomBound = h - 82;
+    const bottomBound = h - 86;
     const nextCards: ProjectedCard[] = [];
+    const nextAnchors: Array<{ hub: GlobalHub; gx: number; gy: number }> = [];
+    const hlSet = new Set(highlightedHubIds || []);
 
     hubs.forEach((hub, index) => {
       const pt = proj([hub.position.lng, hub.position.lat]);
       if (!pt) return;
       const [gx, gy] = pt;
       if (gx < -100 || gx > w + 100 || gy < -100 || gy > h + 100) return;
+
+      nextAnchors.push({ hub, gx, gy });
+
+      const catTheme = CATEGORY_THEME[hub.dominantCategory] ?? CATEGORY_THEME.BREAKING;
+      const isSelected = selectedHub?.id === hub.id;
+      const isHl = hlSet.has(hub.id);
+      ctx.beginPath();
+      ctx.arc(gx, gy, isSelected || isHl ? 6.5 : 4.8, 0, Math.PI * 2);
+      ctx.strokeStyle = catTheme.color;
+      ctx.globalAlpha = isSelected || isHl ? 0.85 : 0.36;
+      ctx.lineWidth = isSelected || isHl ? 1.3 : 0.9;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(gx, gy, isSelected || isHl ? 3.2 : 2.3, 0, Math.PI * 2);
+      ctx.fillStyle = catTheme.color;
+      ctx.globalAlpha = isSelected || isHl ? 1 : 0.86;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+
       nextCards.push({
         hub,
         rank: hub.rank ?? index + 1,
+        tier: 'SPOTLIGHT',
         gx,
         gy,
         cx: Math.min(Math.max(gx, marginX), maxRight),
-        cy: Math.min(Math.max(gy - 42, topBound), bottomBound),
+        cy: Math.min(Math.max(gy - 36, topBound), bottomBound),
       });
     });
 
-    setProjectedCards(repelProjectedCards(nextCards, w, h, rightInset));
-  }, [hubs, arcs, selectedHub, monotoneTheme, showArcs, rightSidebarOpen, stageSize, renderTick]);
+    projectedAnchorsRef.current = nextAnchors;
+
+    const zoomT = Math.max(0, Math.min(1, (zoom - 1.0) / 2.6));
+    const decluttered = selectDeclutteredCards(
+      nextCards,
+      selectedHub?.id,
+      displayDensity,
+      zoomT,
+      w,
+      highlightedHubIds
+    );
+
+    setProjectedCards(repelProjectedCards(decluttered, w, h, rightInset, leftSummaryOpen));
+  }, [
+    hubs,
+    arcs,
+    selectedHub,
+    monotoneTheme,
+    showArcs,
+    rightSidebarOpen,
+    leftSummaryOpen,
+    displayDensity,
+    highlightedHubIds,
+    activeThemeKeyword,
+    stageSize,
+    renderTick,
+  ]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     dragRef.current = {
@@ -660,18 +1158,18 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
     const localX = e.clientX - rect.left;
     const localY = e.clientY - rect.top;
 
-    // 1. Check if user clicked near a hub's ground anchor dot
-    let closestCard: ProjectedCard | null = null;
+    // 1. Check if user clicked near any of the 73 hubs' ground anchor pinpoints
+    let closestHub: GlobalHub | null = null;
     let closestPx = 14;
-    for (const item of projectedCards) {
+    for (const item of projectedAnchorsRef.current) {
       const dist = Math.hypot(localX - item.gx, localY - item.gy);
       if (dist <= closestPx) {
         closestPx = dist;
-        closestCard = item;
+        closestHub = item.hub;
       }
     }
-    if (closestCard) {
-      onSelectHub(closestCard.hub);
+    if (closestHub) {
+      onSelectHub(closestHub);
       return;
     }
 
@@ -697,6 +1195,10 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
     setRenderTick((t) => t + 1);
   };
 
+  const hoveredHubMatch = hoverReadout
+    ? hubs.find((h) => h.countryCode === hoverReadout.countryCode)
+    : null;
+
   return (
     <div ref={hostRef} className={`map-stage vector-2d-stage theme-${monotoneTheme.toLowerCase()}`}>
       <canvas
@@ -710,87 +1212,15 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
         onWheel={handleWheel}
       />
 
-      {stageSize.w > 0 && projectedCards.length > 0 && (
-        <div className="globe-3d-trend-overlay" aria-label="Live 2D global Top 1 trend overlays">
-          <svg
-            className="globe-leader-svg"
-            width={stageSize.w}
-            height={stageSize.h}
-            viewBox={`0 0 ${stageSize.w} ${stageSize.h}`}
-          >
-            {projectedCards.map((item) => {
-              const theme = CATEGORY_THEME[item.hub.dominantCategory] ?? CATEGORY_THEME.BREAKING;
-              const isSelected = selectedHub?.id === item.hub.id;
-              return (
-                <g key={`leader2d-${item.hub.id}`}>
-                  <line
-                    x1={item.gx}
-                    y1={item.gy}
-                    x2={item.cx}
-                    y2={item.cy}
-                    stroke={theme.color}
-                    strokeOpacity={isSelected ? 0.85 : 0.36}
-                    strokeWidth={isSelected ? 1.4 : 1}
-                  />
-                  <circle
-                    cx={item.gx}
-                    cy={item.gy}
-                    r={isSelected ? 7 : 5.5}
-                    fill="none"
-                    stroke={theme.color}
-                    strokeOpacity={isSelected ? 0.85 : 0.45}
-                    strokeWidth="1"
-                  />
-                  <circle cx={item.gx} cy={item.gy} r={isSelected ? 3.2 : 2.4} fill={theme.color} />
-                </g>
-              );
-            })}
-          </svg>
-
-          {projectedCards.map((item) => {
-            const isSelected = selectedHub?.id === item.hub.id;
-            const catTheme = CATEGORY_THEME[item.hub.dominantCategory] ?? CATEGORY_THEME.BREAKING;
-            const styleVars = getTrendStyleVars(item.hub);
-            const top = item.hub.topTopic;
-            const showDual = Boolean(
-              top?.isTranslated &&
-                top.originalLabel &&
-                top.translatedLabel &&
-                top.originalLabel !== top.translatedLabel
-            );
-            return (
-              <button
-                key={`card2d-${item.hub.id}`}
-                type="button"
-                className={`onmap-trend-card card-3d-floating ${isSelected ? 'selected' : ''} ${item.rank <= 4 ? 'top-tier' : ''}`}
-                style={{
-                  ...styleVars,
-                  left: `${item.cx}px`,
-                  top: `${item.cy}px`,
-                  zIndex: isSelected ? 40 : Math.max(1, 30 - item.rank),
-                }}
-                onClick={() => onSelectHub(item.hub)}
-              >
-                <div className="onmap-card-head">
-                  <span className="onmap-cat-dot" style={{ background: catTheme.color }} />
-                  <span className="onmap-city">{item.hub.name}</span>
-                  <span className="onmap-cc">{item.hub.countryCode}</span>
-                  <span className="onmap-rank">{copy.top1Badge}</span>
-                </div>
-                <div className="onmap-trans-line">
-                  {top?.translatedLabel || item.hub.topTrendTitle || item.hub.leadHeadline}
-                </div>
-                {showDual && top && (
-                  <div className="onmap-orig-line">
-                    <span className="onmap-orig-lang">{top.sourceLang}</span>
-                    <span>{top.originalLabel}</span>
-                  </div>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      )}
+      <MapTrendOverlayLayer
+        prefix="2d"
+        stageSize={stageSize}
+        projectedCards={projectedCards}
+        selectedHub={selectedHub}
+        highlightedHubIds={highlightedHubIds}
+        lang={lang}
+        onSelectHub={onSelectHub}
+      />
 
       {hoverReadout && (
         <div className="map-telemetry-pill" aria-live="polite">
@@ -798,8 +1228,22 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
           <span className="telemetry-sep">·</span>
           <span className="telemetry-country">{hoverReadout.countryName}</span>
           <span className="telemetry-cc">{hoverReadout.countryCode}</span>
+          {hoveredHubMatch && (
+            <>
+              <span className="telemetry-sep">·</span>
+              <span className="telemetry-topic">
+                #1 {hoveredHubMatch.topTopic?.translatedLabel || hoveredHubMatch.topTrendTitle}
+              </span>
+            </>
+          )}
         </div>
       )}
+
+      <MapDensitySwitcher
+        displayDensity={displayDensity}
+        onChange={onChangeDisplayDensity}
+        lang={lang}
+      />
     </div>
   );
 };
@@ -820,6 +1264,11 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
   showArcs,
   isOrbiting,
   rightSidebarOpen = false,
+  leftSummaryOpen = false,
+  displayDensity = 'AUTO',
+  onChangeDisplayDensity,
+  highlightedHubIds,
+  activeThemeKeyword,
   cameraCommand,
 }) => {
   const copy = UI_COPY[lang];
@@ -828,12 +1277,20 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
   const hubsRef = useRef<GlobalHub[]>(hubs);
   const isOrbitingRef = useRef<boolean>(isOrbiting);
   const rightSidebarOpenRef = useRef<boolean>(rightSidebarOpen);
+  const leftSummaryOpenRef = useRef<boolean>(leftSummaryOpen);
+  const displayDensityRef = useRef<MapDisplayDensity>(displayDensity);
+  const highlightedHubIdsRef = useRef<string[] | undefined>(highlightedHubIds);
+  const selectedHubIdRef = useRef<string | undefined>(selectedHub?.id);
   const onSelectHubRef = useRef(onSelectHub);
   const onSelectCountryRef = useRef(onSelectCountry);
   const langRef = useRef<Lang>(lang);
   hubsRef.current = hubs;
   isOrbitingRef.current = isOrbiting;
   rightSidebarOpenRef.current = rightSidebarOpen;
+  leftSummaryOpenRef.current = leftSummaryOpen;
+  displayDensityRef.current = displayDensity;
+  highlightedHubIdsRef.current = highlightedHubIds;
+  selectedHubIdRef.current = selectedHub?.id;
   onSelectHubRef.current = onSelectHub;
   onSelectCountryRef.current = onSelectCountry;
   langRef.current = lang;
@@ -1219,26 +1676,30 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
 
       renderer.render(scene, camera);
 
-      // Recompute 2D screen positions of Top-1 callout cards only when camera/viewport/sidebar/hubs change
+      // Recompute 2D screen positions of 3-tier topic markers only when camera/viewport/sidebar/density/theme/hubs change
       const curW = host.clientWidth;
       const curH = host.clientHeight;
       const curHubs = hubsRef.current;
       const sidebarFlag = rightSidebarOpenRef.current ? 1 : 0;
+      const summaryFlag = leftSummaryOpenRef.current ? 1 : 0;
+      const densityVal = displayDensityRef.current;
+      const hlSig = (highlightedHubIdsRef.current || []).join(',');
+      const selId = selectedHubIdRef.current ?? '';
       const hubIdsSig = curHubs
         .map(
           (h) =>
             `${h.id}:${h.name}:${h.topTopic?.originalLabel || ''}:${h.topTopic?.translatedLabel || h.topTrendTitle}:${h.topTopic?.sourceLang || ''}`
         )
         .join(',');
-      const sig = `${st.lat.toFixed(3)}|${st.lng.toFixed(3)}|${st.distance.toFixed(1)}|${curW}x${curH}|sb=${sidebarFlag}|${hubIdsSig}`;
+      const sig = `${st.lat.toFixed(3)}|${st.lng.toFixed(3)}|${st.distance.toFixed(1)}|${curW}x${curH}|sb=${sidebarFlag}|ls=${summaryFlag}|dn=${densityVal}|hl=${hlSig}|sel=${selId}|${hubIdsSig}`;
 
       if (sig !== lastProjSig && curW >= 40 && curH >= 40) {
         lastProjSig = sig;
         const rightInset = rightSidebarOpenRef.current && curW >= 960 ? 434 : 0;
-        const marginX = curW < 640 ? 94 : 116;
+        const marginX = curW < 640 ? 90 : 112;
         const maxRight = Math.max(marginX + 60, curW - rightInset - marginX);
         const topBound = curW < 640 ? 196 : 86;
-        const bottomBound = curH - 82;
+        const bottomBound = curH - 86;
         const visible: ProjectedCard[] = [];
 
         curHubs.forEach((hub, index) => {
@@ -1265,6 +1726,7 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
           visible.push({
             hub,
             rank,
+            tier: 'SPOTLIGHT',
             gx,
             gy,
             cx: Math.min(Math.max(ex, marginX), maxRight),
@@ -1272,7 +1734,19 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
           });
         });
 
-        setProjectedCards(repelProjectedCards(visible, curW, curH, rightInset));
+        const zoomT = Math.max(0, Math.min(1, (295 - st.distance) / 150));
+        const decluttered = selectDeclutteredCards(
+          visible,
+          selectedHubIdRef.current,
+          displayDensityRef.current,
+          zoomT,
+          curW,
+          highlightedHubIdsRef.current
+        );
+
+        setProjectedCards(
+          repelProjectedCards(decluttered, curW, curH, rightInset, leftSummaryOpenRef.current)
+        );
       }
 
       rafId = window.requestAnimationFrame(animate);
@@ -1350,7 +1824,7 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
     };
   }, [cameraCommand, viewMode, is3DReady, selectedHub]);
 
-  // Rebuild Vivid 3D Pillars, Ground Ring Beacons & Geodesic Resonance Arcs
+  // Rebuild Vivid 3D Pillars, Ground Ring Beacons & Geodesic Resonance Arcs (incl. Dynamic Theme Arcs)
   useEffect(() => {
     const refs = sceneRefs.current;
     if (!refs || viewMode !== '3D' || !is3DReady) return;
@@ -1365,18 +1839,22 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
     const pulseRings: THREE.Mesh[] = [];
     const upVec = new THREE.Vector3(0, 1, 0);
     const zAxis = new THREE.Vector3(0, 0, 1);
+    const hlSet = new Set(highlightedHubIds || []);
 
-    // 1. Geodesic Resonance Arcs (hidden by default; sleek 0.22 tube when enabled)
-    if (showArcs) {
-      for (const arc of arcs) {
+    // 1. Geodesic Resonance Arcs: show dynamic theme arcs when a cross-border theme is active, else honor showArcs
+    const themeArcs = buildThemeResonanceArcs(hubs, highlightedHubIds, activeThemeKeyword);
+    const effectiveArcs = themeArcs.length > 0 ? themeArcs : showArcs ? arcs : [];
+    if (effectiveArcs.length > 0) {
+      const isThemeMode = themeArcs.length > 0;
+      for (const arc of effectiveArcs) {
         const theme = CATEGORY_THEME[arc.category] ?? CATEGORY_THEME.BREAKING;
         const pts = buildSphericalArcPoints(arc.from, arc.to, 48);
         const curve = new THREE.CatmullRomCurve3(pts);
-        const tubeGeom = new THREE.TubeGeometry(curve, 48, 0.22, 8, false);
+        const tubeGeom = new THREE.TubeGeometry(curve, 48, isThemeMode ? 0.28 : 0.22, 8, false);
         const tubeMat = new THREE.MeshBasicMaterial({
           color: new THREE.Color(theme.color),
           transparent: true,
-          opacity: 0.72,
+          opacity: isThemeMode ? 0.88 : 0.72,
         });
         overlaysGroup.add(new THREE.Mesh(tubeGeom, tubeMat));
       }
@@ -1385,24 +1863,26 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
     // 2. Precision 3D Needle Beacons, Invisible Wide Hit Cylinders & Ground Target Rings
     hubs.forEach((hub) => {
       const isSelected = selectedHub?.id === hub.id;
+      const isHighlighted = hlSet.has(hub.id);
+      const isEmphasized = isSelected || isHighlighted;
       const theme = CATEGORY_THEME[hub.dominantCategory] ?? CATEGORY_THEME.BREAKING;
       const tipColor = new THREE.Color(isSelected ? '#ffffff' : theme.color);
       const accentColor = new THREE.Color(theme.color);
 
       const normal = latLngToVec3(hub.position.lat, hub.position.lng, 1).normalize();
-      const stemH = 3.2 + (hub.buzzScore / 100) * 8.5;
+      const stemH = 3.2 + (hub.buzzScore / 100) * 8.5 + (isHighlighted ? 2.2 : 0);
 
       // Slender smooth precision stem
       const stemGeom = new THREE.CylinderGeometry(
-        isSelected ? 0.22 : 0.15,
-        isSelected ? 0.22 : 0.15,
+        isEmphasized ? 0.22 : 0.14,
+        isEmphasized ? 0.22 : 0.14,
         stemH,
         16
       );
       const stemMat = new THREE.MeshBasicMaterial({
         color: accentColor,
         transparent: true,
-        opacity: isSelected ? 0.96 : 0.84,
+        opacity: isEmphasized ? 0.96 : hlSet.size > 0 ? 0.35 : 0.84,
       });
       const stemMesh = new THREE.Mesh(stemGeom, stemMat);
       stemMesh.userData = { hubId: hub.id };
@@ -1424,7 +1904,7 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
       overlaysGroup.add(hitMesh);
 
       // Crisp pinpoint tip sphere
-      const capGeom = new THREE.SphereGeometry(isSelected ? 0.62 : 0.42, 20, 20);
+      const capGeom = new THREE.SphereGeometry(isEmphasized ? 0.62 : 0.4, 20, 20);
       const capMat = new THREE.MeshBasicMaterial({ color: tipColor });
       const capMesh = new THREE.Mesh(capGeom, capMat);
       capMesh.userData = { hubId: hub.id };
@@ -1433,15 +1913,15 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
 
       // Delicate ground target ring
       const ringGeom = new THREE.RingGeometry(
-        isSelected ? 1.05 : 0.68,
-        isSelected ? 1.36 : 0.88,
+        isEmphasized ? 1.05 : 0.65,
+        isEmphasized ? 1.36 : 0.86,
         40
       );
       const ringMat = new THREE.MeshBasicMaterial({
         color: accentColor,
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: isSelected ? 0.9 : 0.56,
+        opacity: isEmphasized ? 0.92 : hlSet.size > 0 ? 0.26 : 0.56,
       });
       const ringMesh = new THREE.Mesh(ringGeom, ringMat);
       ringMesh.userData = { hubId: hub.id };
@@ -1452,7 +1932,7 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
     });
 
     refs.pulseRings = pulseRings;
-  }, [hubs, arcs, selectedHub, showArcs, viewMode, is3DReady]);
+  }, [hubs, arcs, selectedHub, showArcs, highlightedHubIds, activeThemeKeyword, viewMode, is3DReady]);
 
   if (viewMode === '2D') {
     return (
@@ -1466,97 +1946,36 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
         lang={lang}
         showArcs={showArcs}
         rightSidebarOpen={rightSidebarOpen}
+        leftSummaryOpen={leftSummaryOpen}
+        displayDensity={displayDensity}
+        onChangeDisplayDensity={onChangeDisplayDensity}
+        highlightedHubIds={highlightedHubIds}
+        activeThemeKeyword={activeThemeKeyword}
         cameraCommand={cameraCommand}
       />
     );
   }
+
+  const hoveredHubMatch = hoverReadout
+    ? hubs.find((h) => h.countryCode === hoverReadout.countryCode)
+    : null;
 
   return (
     <div className={`map-stage monotone-3d-stage theme-${monotoneTheme.toLowerCase()}`}>
       {/* Standalone Three.js WebGL 3D Globe (Editorial Cartographic Tone + Precision Needle Beacons) */}
       <div ref={containerRef} className="webgl-globe-host" />
 
-      {/* Editorial Bilingual Top-1 Callout Cards & Hairline Leader Lines projected live onto 3D Globe */}
-      {is3DReady && stageSize.w > 0 && projectedCards.length > 0 && (
-        <div className="globe-3d-trend-overlay" aria-label="Live 3D global Top 1 trend overlays">
-          <svg
-            className="globe-leader-svg"
-            width={stageSize.w}
-            height={stageSize.h}
-            viewBox={`0 0 ${stageSize.w} ${stageSize.h}`}
-          >
-            {projectedCards.map((item) => {
-              const theme = CATEGORY_THEME[item.hub.dominantCategory] ?? CATEGORY_THEME.BREAKING;
-              const isSelected = selectedHub?.id === item.hub.id;
-              return (
-                <g key={`leader-${item.hub.id}`}>
-                  <line
-                    x1={item.gx}
-                    y1={item.gy}
-                    x2={item.cx}
-                    y2={item.cy}
-                    stroke={theme.color}
-                    strokeOpacity={isSelected ? 0.85 : 0.36}
-                    strokeWidth={isSelected ? 1.4 : 1}
-                  />
-                  <circle
-                    cx={item.gx}
-                    cy={item.gy}
-                    r={isSelected ? 7 : 5.5}
-                    fill="none"
-                    stroke={theme.color}
-                    strokeOpacity={isSelected ? 0.85 : 0.45}
-                    strokeWidth="1"
-                  />
-                  <circle cx={item.gx} cy={item.gy} r={isSelected ? 3.2 : 2.4} fill={theme.color} />
-                </g>
-              );
-            })}
-          </svg>
-
-          {projectedCards.map((item) => {
-            const isSelected = selectedHub?.id === item.hub.id;
-            const catTheme = CATEGORY_THEME[item.hub.dominantCategory] ?? CATEGORY_THEME.BREAKING;
-            const styleVars = getTrendStyleVars(item.hub);
-            const top = item.hub.topTopic;
-            const showDual = Boolean(
-              top?.isTranslated &&
-                top.originalLabel &&
-                top.translatedLabel &&
-                top.originalLabel !== top.translatedLabel
-            );
-            return (
-              <button
-                key={`card3d-${item.hub.id}`}
-                type="button"
-                className={`onmap-trend-card card-3d-floating ${isSelected ? 'selected' : ''} ${item.rank <= 4 ? 'top-tier' : ''}`}
-                style={{
-                  ...styleVars,
-                  left: `${item.cx}px`,
-                  top: `${item.cy}px`,
-                  zIndex: isSelected ? 40 : Math.max(1, 30 - item.rank),
-                }}
-                onClick={() => onSelectHub(item.hub)}
-              >
-                <div className="onmap-card-head">
-                  <span className="onmap-cat-dot" style={{ background: catTheme.color }} />
-                  <span className="onmap-city">{item.hub.name}</span>
-                  <span className="onmap-cc">{item.hub.countryCode}</span>
-                  <span className="onmap-rank">{copy.top1Badge}</span>
-                </div>
-                <div className="onmap-trans-line">
-                  {top?.translatedLabel || item.hub.topTrendTitle || item.hub.leadHeadline}
-                </div>
-                {showDual && top && (
-                  <div className="onmap-orig-line">
-                    <span className="onmap-orig-lang">{top.sourceLang}</span>
-                    <span>{top.originalLabel}</span>
-                  </div>
-                )}
-              </button>
-            );
-          })}
-        </div>
+      {/* Shared 3-Tier Editorial Topic Overlay (Spotlight Cards + Compact Capsules + Hover Previews) */}
+      {is3DReady && (
+        <MapTrendOverlayLayer
+          prefix="3d"
+          stageSize={stageSize}
+          projectedCards={projectedCards}
+          selectedHub={selectedHub}
+          highlightedHubIds={highlightedHubIds}
+          lang={lang}
+          onSelectHub={onSelectHub}
+        />
       )}
 
       {hoverReadout && (
@@ -1565,8 +1984,22 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
           <span className="telemetry-sep">·</span>
           <span className="telemetry-country">{hoverReadout.countryName}</span>
           <span className="telemetry-cc">{hoverReadout.countryCode}</span>
+          {hoveredHubMatch && (
+            <>
+              <span className="telemetry-sep">·</span>
+              <span className="telemetry-topic">
+                #1 {hoveredHubMatch.topTopic?.translatedLabel || hoveredHubMatch.topTrendTitle}
+              </span>
+            </>
+          )}
         </div>
       )}
+
+      <MapDensitySwitcher
+        displayDensity={displayDensity}
+        onChange={onChangeDisplayDensity}
+        lang={lang}
+      />
 
       {!is3DReady && (
         <div className="globe-loading-overlay">

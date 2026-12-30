@@ -12,13 +12,16 @@ import {
 } from 'lucide-react';
 import { Globe3DView, type CameraPreset } from './components/Globe3DView';
 import { CitySearchBar } from './components/CitySearchBar';
+import { GlobalSummaryPanel } from './components/GlobalSummaryPanel';
 import { MapTrendPopover } from './components/TopicDetailDrawer';
 import { VersionModal } from './components/VersionModal';
 import { CATEGORY_THEME, UI_COPY } from './i18n';
 import type {
   AutocompletePrediction,
   GlobalHub,
+  GlobalThemeItem,
   Lang,
+  MapDisplayDensity,
   MonotoneTheme,
   PulseResponse,
   RegionGroup,
@@ -53,6 +56,8 @@ function createCleanHubShell(hub: GlobalHub, preserveTop1: boolean): GlobalHub {
             translatedTitle: hub.topTopic.translatedTitle,
             sourceLang: hub.topTopic.sourceLang,
             isTranslated: hub.topTopic.isTranslated,
+            traffic: hub.topTopic.traffic,
+            channel: hub.topTopic.channel,
             publisher: hub.topTopic.publisher,
             url: hub.topTopic.url,
             publishedAt: hub.topTopic.publishedAt,
@@ -70,7 +75,7 @@ function createCleanHubShell(hub: GlobalHub, preserveTop1: boolean): GlobalHub {
     news: [],
     sns: [],
     trends: [],
-    keywords: [],
+    keywords: hub.keywords ?? [],
     weather: hub.weather ?? null,
   };
 }
@@ -96,6 +101,9 @@ export default function App() {
   const [loadingPulse, setLoadingPulse] = useState<boolean>(true);
   const [loadingDetail, setLoadingDetail] = useState<boolean>(false);
   const [versionModalOpen, setVersionModalOpen] = useState<boolean>(false);
+  const [summaryOpen, setSummaryOpen] = useState<boolean>(() => window.innerWidth >= 960);
+  const [displayDensity, setDisplayDensity] = useState<MapDisplayDensity>('AUTO');
+  const [activeTheme, setActiveTheme] = useState<GlobalThemeItem | null>(null);
 
   const [regionFilter, setRegionFilter] = useState<RegionGroup>('ALL');
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('ALL');
@@ -117,6 +125,7 @@ export default function App() {
   selectedHubRef.current = selectedHub;
 
   useEffect(() => {
+    setActiveTheme(null);
     document.documentElement.lang = lang;
     document.title =
       lang === 'ko'
@@ -187,6 +196,9 @@ export default function App() {
       const reqSeq = ++detailReqSeqRef.current;
 
       setAlertMessage(null);
+      if (window.innerWidth < 960) {
+        setSummaryOpen(false);
+      }
       setLoadingDetail(true);
       if (!hub.id.startsWith('custom-')) {
         setCustomHubs([]);
@@ -291,6 +303,9 @@ export default function App() {
       };
 
       setAlertMessage(null);
+      if (window.innerWidth < 960) {
+        setSummaryOpen(false);
+      }
       setLoadingDetail(true);
       setCustomHubs([placeholderHub]);
       setSelectedHub(placeholderHub);
@@ -390,7 +405,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Full-Viewport Standalone Key-Free 3D WebGL Globe (Default) / 2D Vector Map + Top-1 Bilingual Trends */}
+      {/* Full-Viewport Standalone Key-Free 3D WebGL Globe (Default) / 2D Vector Map + 3-Tier Bilingual Trends */}
       <Globe3DView
         hubs={filteredHubs}
         arcs={pulse?.arcs ?? []}
@@ -404,6 +419,11 @@ export default function App() {
         showArcs={showArcs}
         isOrbiting={isOrbiting}
         rightSidebarOpen={Boolean(selectedHub)}
+        leftSummaryOpen={summaryOpen}
+        displayDensity={displayDensity}
+        onChangeDisplayDensity={setDisplayDensity}
+        highlightedHubIds={activeTheme?.hubIds}
+        activeThemeKeyword={activeTheme?.keyword ?? null}
         cameraCommand={cameraCommand}
       />
 
@@ -542,6 +562,29 @@ export default function App() {
         </div>
       </header>
 
+      {/* Collapsible Top-Left Overall Global Trend Summary & 6-Source Architecture Briefing */}
+      <GlobalSummaryPanel
+        summary={pulse?.summary}
+        lang={lang}
+        open={summaryOpen}
+        onToggle={() => setSummaryOpen((v) => !v)}
+        activeCategory={categoryFilter}
+        onSelectCategory={(cat) =>
+          setCategoryFilter((prev) => (prev === cat ? 'ALL' : cat))
+        }
+        activeTheme={activeTheme?.keyword ?? null}
+        onSelectTheme={(theme) => setActiveTheme(theme)}
+        onSelectHubById={(id) => {
+          const targetHub = allHubs.find((x) => x.id === id);
+          if (targetHub) {
+            if (window.innerWidth < 960) {
+              setSummaryOpen(false);
+            }
+            void inspectHubOnMap(targetHub, 'REGIONAL');
+          }
+        }}
+      />
+
       {/* Editorial Bottom Dispatch Strip (Regions | Live #1 Ticker | Signal Telemetry) */}
       <footer className="floating-bottom-dock">
         <div className="dock-regions">
@@ -567,7 +610,7 @@ export default function App() {
         <span className="dock-sep" aria-hidden="true" />
 
         <div className="dock-top-trends" aria-label="Top global trends">
-          {filteredHubs.slice(0, 8).map((hub) => {
+          {filteredHubs.slice(0, 20).map((hub) => {
             const isSelected = selectedHub?.id === hub.id;
             const headline = hub.topTopic?.translatedLabel || hub.topTrendTitle;
             const catTheme = CATEGORY_THEME[hub.dominantCategory] ?? CATEGORY_THEME.BREAKING;

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Building2,
   Clock,
@@ -11,6 +11,8 @@ import {
 } from 'lucide-react';
 import { CATEGORY_THEME, formatRelativeTime, SOURCE_BADGE_THEME, UI_COPY } from '../i18n';
 import type { GlobalHub, Lang, TopicItem } from '../types';
+
+type SidebarChannelTab = 'ALL' | 'NEWS' | 'TRENDS' | 'SNS';
 
 interface MapTrendPopoverProps {
   hub: GlobalHub | null;
@@ -51,12 +53,20 @@ export const MapTrendPopover: React.FC<MapTrendPopoverProps> = ({
 }) => {
   const copy = UI_COPY[lang];
   const feedRef = useRef<HTMLDivElement | null>(null);
+  const [channelTab, setChannelTab] = useState<SidebarChannelTab>('ALL');
+
+  useEffect(() => {
+    setChannelTab('ALL');
+    if (feedRef.current) {
+      feedRef.current.scrollTop = 0;
+    }
+  }, [hub?.id]);
 
   useEffect(() => {
     if (feedRef.current) {
       feedRef.current.scrollTop = 0;
     }
-  }, [hub?.id]);
+  }, [channelTab]);
 
   useEffect(() => {
     if (!hub) return;
@@ -67,17 +77,34 @@ export const MapTrendPopover: React.FC<MapTrendPopoverProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [hub, onClose]);
 
-  const rankedItems: TopicItem[] = useMemo(() => {
-    if (!hub) return [];
-    const list =
-      hub.topTopics && hub.topTopics.length > 0
-        ? hub.topTopics
-        : hub.previewTopics ?? [];
-    return list.slice(0, 10);
+  const channelLists = useMemo(() => {
+    if (!hub) {
+      return { ALL: [] as TopicItem[], NEWS: [] as TopicItem[], TRENDS: [] as TopicItem[], SNS: [] as TopicItem[] };
+    }
+    const allBase =
+      hub.topTopics && hub.topTopics.length > 0 ? hub.topTopics : hub.previewTopics ?? [];
+    const newsList =
+      hub.news && hub.news.length > 0
+        ? hub.news
+        : allBase.filter((t) => t.sourceType === 'NEWS');
+    const trendsList =
+      hub.trends && hub.trends.length > 0
+        ? hub.trends
+        : allBase.filter((t) => t.sourceType === 'TREND');
+    const snsList =
+      hub.sns && hub.sns.length > 0 ? hub.sns : allBase.filter((t) => t.sourceType === 'SNS');
+
+    return {
+      ALL: allBase.slice(0, 10),
+      NEWS: newsList.slice(0, 10),
+      TRENDS: trendsList.slice(0, 10),
+      SNS: snsList.slice(0, 10),
+    };
   }, [hub]);
 
   if (!hub) return null;
 
+  const rankedItems = channelLists[channelTab];
   const localTime = formatLocalClock(hub.weather?.timeZoneId, lang);
   const catTheme = CATEGORY_THEME[hub.dominantCategory] ?? CATEGORY_THEME.BREAKING;
   const sidebarStyleVars = {
@@ -86,6 +113,17 @@ export const MapTrendPopover: React.FC<MapTrendPopoverProps> = ({
     '--trend-border': catTheme.border,
     '--trend-text-on-fill': catTheme.textOnFill,
   } as React.CSSProperties;
+
+  const tabs: Array<{ id: SidebarChannelTab; label: string; count: number }> = [
+    { id: 'ALL', label: copy.channelTop10, count: channelLists.ALL.length },
+    { id: 'NEWS', label: copy.channelNews, count: channelLists.NEWS.length || hub.counts?.news || 0 },
+    {
+      id: 'TRENDS',
+      label: copy.channelTrends,
+      count: channelLists.TRENDS.length || hub.counts?.trends || 0,
+    },
+    { id: 'SNS', label: copy.channelSns, count: channelLists.SNS.length || hub.counts?.sns || 0 },
+  ];
 
   return (
     <aside
@@ -168,17 +206,45 @@ export const MapTrendPopover: React.FC<MapTrendPopoverProps> = ({
         </div>
       </div>
 
+      {hub.keywords && hub.keywords.length > 0 && (
+        <div className="sidebar-keywords-strip">
+          <span className="sidebar-kw-label">{copy.keywordsLabel}</span>
+          {hub.keywords.slice(0, 5).map((kw) => (
+            <span key={kw} className="sidebar-kw-chip">
+              #{kw}
+            </span>
+          ))}
+        </div>
+      )}
+
       <div className="sidebar-rank-header">
-        <span className="sidebar-rank-title">
-          {copy.sidebarHeading}
-          {loadingDetail && <Loader2 size={12} className="spin-icon" />}
-        </span>
-        <span className="sidebar-bilingual-badge">{copy.sidebarBilingualSub}</span>
+        <div className="sidebar-channel-tabs" role="tablist" aria-label={copy.sidebarHeading}>
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={channelTab === t.id}
+              className={`sidebar-channel-btn ${channelTab === t.id ? 'active' : ''}`}
+              onClick={() => setChannelTab(t.id)}
+            >
+              <span>{t.label}</span>
+              {t.count > 0 && <span className="sidebar-channel-count">{t.count}</span>}
+            </button>
+          ))}
+        </div>
+        <div className="sidebar-rank-subrow">
+          <span className="sidebar-rank-title">
+            {copy.sidebarHeading}
+            {loadingDetail && <Loader2 size={11} className="spin-icon" />}
+          </span>
+          <span className="sidebar-bilingual-badge">{copy.sidebarBilingualSub}</span>
+        </div>
       </div>
 
       <div ref={feedRef} className="popover-feed sidebar-ranked-list">
         {rankedItems.map((item, idx) => {
-          const rank = item.rank ?? idx + 1;
+          const rank = channelTab === 'ALL' ? (item.rank ?? idx + 1) : idx + 1;
           const srcTheme = SOURCE_BADGE_THEME[item.sourceType] ?? SOURCE_BADGE_THEME.NEWS;
           const itemCatTheme = CATEGORY_THEME[item.category] ?? catTheme;
           const origText = item.originalTitle || item.title;
@@ -189,7 +255,7 @@ export const MapTrendPopover: React.FC<MapTrendPopoverProps> = ({
 
           return (
             <a
-              key={item.id || `rank-${rank}`}
+              key={`${channelTab}-${item.id || `rank-${rank}`}`}
               href={item.url}
               target="_blank"
               rel="noopener noreferrer"
@@ -218,6 +284,11 @@ export const MapTrendPopover: React.FC<MapTrendPopoverProps> = ({
                   </span>
                   <span className="meta-dot">·</span>
                   <span className="sidebar-publisher">{item.publisher}</span>
+                  {item.traffic && (
+                    <span className="sidebar-traffic-pill">
+                      {item.channel === 'WIKI' ? `📖 ${item.traffic}` : `▲ ${item.traffic}`}
+                    </span>
+                  )}
                   <span className="popover-age">{formatRelativeTime(item.publishedAt, lang)}</span>
                 </div>
 

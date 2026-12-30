@@ -10,15 +10,41 @@ try {
   if (err?.code !== 'ENOENT') throw err;
 }
 
-let pkg = { name: 'global-topic-pulse-3d', version: '1.6.0' };
+let pkg = { name: 'global-topic-pulse-3d', version: '1.8.0' };
 try {
   pkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf-8'));
 } catch {
   // Fallback in Vercel serverless bundles if package.json is outside __dirname
 }
-const APP_VERSION = pkg.version || '1.6.0';
+const APP_VERSION = pkg.version || '1.8.0';
 
 const RELEASE_HISTORY = [
+  {
+    version: '1.8.0',
+    date: '2026-12-30',
+    tag: 'v1.8.0',
+    highlightsEn: [
+      'Expanded real-time intelligence to 73 hubs across 72 countries/territories with 6 zero-key sources (Google News National/Local, Google Trends, Wikimedia Readership Surge, Bluesky, Mastodon, Hacker News) and multi-q batch translation',
+      'Introduced 3-tier spatial topic hierarchy (Spotlight cards, Compact topic capsules, Beacons), hover Top 1–3 instant preview, Cross-Border Theme resonance arcs, and 4-channel Right Sidebar',
+    ],
+    highlightsKo: [
+      '전 세계 72개국·지역 73개 거점 및 6대 무인증 실시간 수집 엔진(현지 헤드라인·로컬 뉴스·구글 급상승·위키미디어 국가별 조회 급증·블루스카이·마스토돈·해커뉴스)과 멀티 배치 번역 파이프라인 구축',
+      '3단계 계층형 지도 토픽 시각화(스포트라이트 카드·컴팩트 캡슐·비콘), 호버 Top 1–3 즉시 미리보기, 다국가 공통 테마 공명 연결선, 우측 4채널 브리핑 탭 도입',
+    ],
+  },
+  {
+    version: '1.7.0',
+    date: '2026-12-30',
+    tag: 'v1.7.0',
+    highlightsEn: [
+      'Expanded real-time global coverage from 18 hubs to 50 hubs across 49 countries/territories with zoom-adaptive cartographic decluttering',
+      'Added live bilingual Global Trend Summary panel featuring category share spectrum, clickable cross-border converging themes, and 5-continent #1 regional leaders',
+    ],
+    highlightsKo: [
+      '실시간 글로벌 커버리지를 18개 거점에서 49개국·지역 50개 핵심 거점으로 대폭 확대하고 줌 연동 카토그래피 디클러터링 적용',
+      '전체 글로벌 트렌드 요약 브리핑 패널 추가 — 카테고리 비중 스펙트럼, 국가 간 공통 핵심 테마 클릭 순환, 5대륙별 1위 헤드라인 한영 요약 제공',
+    ],
+  },
   {
     version: '1.6.0',
     date: '2026-12-30',
@@ -133,8 +159,8 @@ const app = express();
 app.use(express.json({ limit: '16kb' }));
 
 const PLACE_CACHE_TTL_MS = 25 * 60 * 1000;
-const TOPIC_CACHE_TTL_MS = 40 * 1000;
-const RAW_TOPIC_CACHE_TTL_MS = 50 * 1000;
+const TOPIC_CACHE_TTL_MS = 60 * 1000;
+const RAW_TOPIC_CACHE_TTL_MS = 75 * 1000;
 const WEATHER_CACHE_TTL_MS = 10 * 60 * 1000;
 const TRANSLATION_CACHE_TTL_MS = 60 * 60 * 1000;
 
@@ -142,7 +168,7 @@ const LOCAL_NEWS_EDITION_BY_CC = {
   KR: { hl: 'ko', gl: 'KR', ceid: 'KR:ko', langHint: 'ko' },
   JP: { hl: 'ja', gl: 'JP', ceid: 'JP:ja', langHint: 'ja' },
   TW: { hl: 'zh-TW', gl: 'TW', ceid: 'TW:zh-Hant', langHint: 'zh-TW' },
-  CN: { hl: 'zh-HK', gl: 'HK', ceid: 'HK:zh-Hant', langHint: 'zh' },
+  CN: { hl: 'zh-CN', gl: 'CN', ceid: 'CN:zh-Hans', langHint: 'zh' },
   HK: { hl: 'zh-HK', gl: 'HK', ceid: 'HK:zh-Hant', langHint: 'zh' },
   FR: { hl: 'fr', gl: 'FR', ceid: 'FR:fr', langHint: 'fr' },
   DE: { hl: 'de', gl: 'DE', ceid: 'DE:de', langHint: 'de' },
@@ -165,6 +191,7 @@ const LOCAL_NEWS_EDITION_BY_CC = {
   PH: { hl: 'en-PH', gl: 'PH', ceid: 'PH:en', langHint: 'en' },
   MY: { hl: 'ms', gl: 'MY', ceid: 'MY:ms', langHint: 'ms' },
   NZ: { hl: 'en-NZ', gl: 'NZ', ceid: 'NZ:en', langHint: 'en' },
+  KZ: { hl: 'ru', gl: 'KZ', ceid: 'KZ:ru', langHint: 'ru' },
   RU: { hl: 'ru', gl: 'RU', ceid: 'RU:ru', langHint: 'ru' },
   UA: { hl: 'uk', gl: 'UA', ceid: 'UA:uk', langHint: 'uk' },
   PL: { hl: 'pl', gl: 'PL', ceid: 'PL:pl', langHint: 'pl' },
@@ -214,6 +241,11 @@ const LOCAL_NEWS_EDITION_BY_CC = {
   PA: { hl: 'es-419', gl: 'PA', ceid: 'PA:es-419', langHint: 'es' },
   CU: { hl: 'es-419', gl: 'CU', ceid: 'CU:es-419', langHint: 'es' },
   DO: { hl: 'es-419', gl: 'DO', ceid: 'DO:es-419', langHint: 'es' },
+  UZ: { hl: 'ru', gl: 'UZ', ceid: 'UZ:ru', langHint: 'ru' },
+  NP: { hl: 'en', gl: 'NP', ceid: 'NP:en', langHint: 'en' },
+  DZ: { hl: 'fr', gl: 'FR', ceid: 'FR:fr', langHint: 'fr', forceSearchQuery: true },
+  ET: { hl: 'en-ET', gl: 'ET', ceid: 'ET:en', langHint: 'en' },
+  TZ: { hl: 'en-TZ', gl: 'TZ', ceid: 'TZ:en', langHint: 'en' },
 };
 
 const enRegionNames = (() => {
@@ -610,6 +642,1114 @@ const GLOBAL_HUB_CATALOG = [
     hnQuery: '"South Africa"',
     region: 'MEA',
   },
+  // --- Expanded APAC Hubs (10 new countries/territories) ---
+  {
+    id: 'cn-beijing',
+    nameEn: 'Beijing',
+    nameKo: '베이징',
+    lat: 39.9042,
+    lng: 116.4074,
+    timeZone: 'Asia/Shanghai',
+    placeQuery: 'Beijing, China',
+    nativeQuery: '北京 中国 新闻',
+    newsQueryEn: 'Beijing China news economy tech',
+    newsQueryKo: '베이징 중국 이슈',
+    snsQueryEn: 'China Beijing tech economy trending',
+    snsQueryKo: '중국 베이징 화제',
+    countryLabelEn: 'China',
+    countryLabelKo: '중국',
+    countryCode: 'CN',
+    snsTags: ['china', 'beijing'],
+    hnQuery: 'China OR Beijing',
+    region: 'APAC',
+  },
+  {
+    id: 'hk-hongkong',
+    nameEn: 'Hong Kong',
+    nameKo: '홍콩',
+    lat: 22.3193,
+    lng: 114.1694,
+    timeZone: 'Asia/Hong_Kong',
+    placeQuery: 'Hong Kong',
+    nativeQuery: '香港 新聞',
+    newsQueryEn: 'Hong Kong breaking finance news',
+    newsQueryKo: '홍콩 이슈',
+    snsQueryEn: 'Hong Kong trending',
+    snsQueryKo: '홍콩 화제',
+    countryLabelEn: 'Hong Kong',
+    countryLabelKo: '홍콩',
+    countryCode: 'HK',
+    snsTags: ['hongkong'],
+    hnQuery: '"Hong Kong"',
+    region: 'APAC',
+  },
+  {
+    id: 'th-bangkok',
+    nameEn: 'Bangkok',
+    nameKo: '방콕',
+    lat: 13.7563,
+    lng: 100.5018,
+    timeZone: 'Asia/Bangkok',
+    placeQuery: 'Bangkok, Thailand',
+    nativeQuery: 'ข่าว กรุงเทพ ไทย',
+    newsQueryEn: 'Bangkok Thailand news',
+    newsQueryKo: '방콕 태국 이슈',
+    snsQueryEn: 'Bangkok Thailand trending',
+    snsQueryKo: '방콕 태국 화제',
+    countryLabelEn: 'Thailand',
+    countryLabelKo: '태국',
+    countryCode: 'TH',
+    snsTags: ['thailand', 'bangkok'],
+    hnQuery: 'Thailand OR Bangkok',
+    region: 'APAC',
+  },
+  {
+    id: 'vn-hanoi',
+    nameEn: 'Hanoi',
+    nameKo: '하노이',
+    lat: 21.0278,
+    lng: 105.8342,
+    timeZone: 'Asia/Bangkok',
+    placeQuery: 'Hanoi, Vietnam',
+    nativeQuery: 'tin tức Hà Nội Việt Nam',
+    newsQueryEn: 'Hanoi Vietnam news economy',
+    newsQueryKo: '하노이 베트남 이슈',
+    snsQueryEn: 'Vietnam Hanoi trending',
+    snsQueryKo: '베트남 하노이 화제',
+    countryLabelEn: 'Vietnam',
+    countryLabelKo: '베트남',
+    countryCode: 'VN',
+    snsTags: ['vietnam', 'hanoi'],
+    hnQuery: 'Vietnam',
+    region: 'APAC',
+  },
+  {
+    id: 'id-jakarta',
+    nameEn: 'Jakarta',
+    nameKo: '자카르타',
+    lat: -6.2088,
+    lng: 106.8456,
+    timeZone: 'Asia/Jakarta',
+    placeQuery: 'Jakarta, Indonesia',
+    nativeQuery: 'berita Jakarta Indonesia',
+    newsQueryEn: 'Jakarta Indonesia news',
+    newsQueryKo: '자카르타 인도네시아 이슈',
+    snsQueryEn: 'Indonesia Jakarta trending',
+    snsQueryKo: '인도네시아 자카르타 화제',
+    countryLabelEn: 'Indonesia',
+    countryLabelKo: '인도네시아',
+    countryCode: 'ID',
+    snsTags: ['indonesia', 'jakarta'],
+    hnQuery: 'Indonesia',
+    region: 'APAC',
+  },
+  {
+    id: 'ph-manila',
+    nameEn: 'Manila',
+    nameKo: '마닐라',
+    lat: 14.5995,
+    lng: 120.9842,
+    timeZone: 'Asia/Manila',
+    placeQuery: 'Manila, Philippines',
+    nativeQuery: 'Manila Philippines news',
+    newsQueryEn: 'Manila Philippines breaking news',
+    newsQueryKo: '마닐라 필리핀 이슈',
+    snsQueryEn: 'Philippines Manila trending',
+    snsQueryKo: '필리핀 마닐라 화제',
+    countryLabelEn: 'Philippines',
+    countryLabelKo: '필리핀',
+    countryCode: 'PH',
+    snsTags: ['philippines', 'manila'],
+    hnQuery: 'Philippines',
+    region: 'APAC',
+  },
+  {
+    id: 'my-kualalumpur',
+    nameEn: 'Kuala Lumpur',
+    nameKo: '쿠알라룸푸르',
+    lat: 3.139,
+    lng: 101.6869,
+    timeZone: 'Asia/Kuala_Lumpur',
+    placeQuery: 'Kuala Lumpur, Malaysia',
+    nativeQuery: 'berita Kuala Lumpur Malaysia',
+    newsQueryEn: 'Kuala Lumpur Malaysia news',
+    newsQueryKo: '쿠알라룸푸르 말레이시아 이슈',
+    snsQueryEn: 'Malaysia Kuala Lumpur trending',
+    snsQueryKo: '말레이시아 화제',
+    countryLabelEn: 'Malaysia',
+    countryLabelKo: '말레이시아',
+    countryCode: 'MY',
+    snsTags: ['malaysia'],
+    hnQuery: 'Malaysia',
+    region: 'APAC',
+  },
+  {
+    id: 'pk-karachi',
+    nameEn: 'Karachi',
+    nameKo: '카라치',
+    lat: 24.8607,
+    lng: 67.0011,
+    timeZone: 'Asia/Karachi',
+    placeQuery: 'Karachi, Pakistan',
+    nativeQuery: 'Karachi Pakistan news',
+    newsQueryEn: 'Karachi Pakistan breaking news',
+    newsQueryKo: '카라치 파키스탄 이슈',
+    snsQueryEn: 'Pakistan Karachi trending',
+    snsQueryKo: '파키스탄 화제',
+    countryLabelEn: 'Pakistan',
+    countryLabelKo: '파키스탄',
+    countryCode: 'PK',
+    snsTags: ['pakistan', 'karachi'],
+    hnQuery: 'Pakistan',
+    region: 'APAC',
+  },
+  {
+    id: 'kz-almaty',
+    nameEn: 'Almaty',
+    nameKo: '알마티',
+    lat: 43.222,
+    lng: 76.8512,
+    timeZone: 'Asia/Almaty',
+    placeQuery: 'Almaty, Kazakhstan',
+    nativeQuery: 'Алматы Казахстан новости',
+    newsQueryEn: 'Almaty Kazakhstan news',
+    newsQueryKo: '알마티 카자흐스탄 이슈',
+    snsQueryEn: 'Kazakhstan Almaty trending',
+    snsQueryKo: '카자흐스탄 화제',
+    countryLabelEn: 'Kazakhstan',
+    countryLabelKo: '카자흐스탄',
+    countryCode: 'KZ',
+    snsTags: ['kazakhstan', 'almaty'],
+    hnQuery: 'Kazakhstan',
+    region: 'APAC',
+  },
+  {
+    id: 'nz-auckland',
+    nameEn: 'Auckland',
+    nameKo: '오클랜드',
+    lat: -36.8485,
+    lng: 174.7633,
+    timeZone: 'Pacific/Auckland',
+    placeQuery: 'Auckland, New Zealand',
+    nativeQuery: 'Auckland New Zealand news',
+    newsQueryEn: 'Auckland New Zealand breaking news',
+    newsQueryKo: '오클랜드 뉴질랜드 이슈',
+    snsQueryEn: 'New Zealand Auckland trending',
+    snsQueryKo: '뉴질랜드 화제',
+    countryLabelEn: 'New Zealand',
+    countryLabelKo: '뉴질랜드',
+    countryCode: 'NZ',
+    snsTags: ['newzealand', 'auckland'],
+    hnQuery: '"New Zealand"',
+    region: 'APAC',
+  },
+  // --- Expanded Europe Hubs (11 new countries) ---
+  {
+    id: 'it-rome',
+    nameEn: 'Rome',
+    nameKo: '로마',
+    lat: 41.9028,
+    lng: 12.4964,
+    timeZone: 'Europe/Rome',
+    placeQuery: 'Rome, Italy',
+    nativeQuery: 'Roma Italia notizie',
+    newsQueryEn: 'Rome Italy breaking news',
+    newsQueryKo: '로마 이탈리아 이슈',
+    snsQueryEn: 'Italy Rome trending',
+    snsQueryKo: '이탈리아 로마 화제',
+    countryLabelEn: 'Italy',
+    countryLabelKo: '이탈리아',
+    countryCode: 'IT',
+    snsTags: ['italy', 'rome'],
+    hnQuery: 'Italy OR Rome',
+    region: 'EUR',
+  },
+  {
+    id: 'nl-amsterdam',
+    nameEn: 'Amsterdam',
+    nameKo: '암스테르담',
+    lat: 52.3676,
+    lng: 4.9041,
+    timeZone: 'Europe/Amsterdam',
+    placeQuery: 'Amsterdam, Netherlands',
+    nativeQuery: 'Amsterdam Nederland nieuws',
+    newsQueryEn: 'Amsterdam Netherlands news tech',
+    newsQueryKo: '암스테르담 네덜란드 이슈',
+    snsQueryEn: 'Amsterdam Netherlands trending',
+    snsQueryKo: '네덜란드 암스테르담 화제',
+    countryLabelEn: 'Netherlands',
+    countryLabelKo: '네덜란드',
+    countryCode: 'NL',
+    snsTags: ['amsterdam', 'netherlands'],
+    hnQuery: 'Amsterdam OR Netherlands',
+    region: 'EUR',
+  },
+  {
+    id: 'ch-zurich',
+    nameEn: 'Zurich',
+    nameKo: '취리히',
+    lat: 47.3769,
+    lng: 8.5417,
+    timeZone: 'Europe/Zurich',
+    placeQuery: 'Zurich, Switzerland',
+    nativeQuery: 'Zürich Schweiz Nachrichten',
+    newsQueryEn: 'Zurich Switzerland finance tech news',
+    newsQueryKo: '취리히 스위스 이슈',
+    snsQueryEn: 'Zurich Switzerland trending',
+    snsQueryKo: '스위스 취리히 화제',
+    countryLabelEn: 'Switzerland',
+    countryLabelKo: '스위스',
+    countryCode: 'CH',
+    snsTags: ['switzerland', 'zurich'],
+    hnQuery: 'Switzerland OR Zurich',
+    region: 'EUR',
+  },
+  {
+    id: 'se-stockholm',
+    nameEn: 'Stockholm',
+    nameKo: '스톡홀름',
+    lat: 59.3293,
+    lng: 18.0686,
+    timeZone: 'Europe/Stockholm',
+    placeQuery: 'Stockholm, Sweden',
+    nativeQuery: 'Stockholm Sverige nyheter',
+    newsQueryEn: 'Stockholm Sweden news tech',
+    newsQueryKo: '스톡홀름 스웨덴 이슈',
+    snsQueryEn: 'Stockholm Sweden trending',
+    snsQueryKo: '스웨덴 스톡홀름 화제',
+    countryLabelEn: 'Sweden',
+    countryLabelKo: '스웨덴',
+    countryCode: 'SE',
+    snsTags: ['sweden', 'stockholm'],
+    hnQuery: 'Sweden OR Stockholm',
+    region: 'EUR',
+  },
+  {
+    id: 'no-oslo',
+    nameEn: 'Oslo',
+    nameKo: '오슬로',
+    lat: 59.9139,
+    lng: 10.7522,
+    timeZone: 'Europe/Oslo',
+    placeQuery: 'Oslo, Norway',
+    nativeQuery: 'Oslo Norge nyheter',
+    newsQueryEn: 'Oslo Norway news',
+    newsQueryKo: '오슬로 노르웨이 이슈',
+    snsQueryEn: 'Oslo Norway trending',
+    snsQueryKo: '노르웨이 오슬로 화제',
+    countryLabelEn: 'Norway',
+    countryLabelKo: '노르웨이',
+    countryCode: 'NO',
+    snsTags: ['norway', 'oslo'],
+    hnQuery: 'Norway OR Oslo',
+    region: 'EUR',
+  },
+  {
+    id: 'pl-warsaw',
+    nameEn: 'Warsaw',
+    nameKo: '바르샤바',
+    lat: 52.2297,
+    lng: 21.0122,
+    timeZone: 'Europe/Warsaw',
+    placeQuery: 'Warsaw, Poland',
+    nativeQuery: 'Warszawa Polska wiadomości',
+    newsQueryEn: 'Warsaw Poland news',
+    newsQueryKo: '바르샤바 폴란드 이슈',
+    snsQueryEn: 'Poland Warsaw trending',
+    snsQueryKo: '폴란드 바르샤바 화제',
+    countryLabelEn: 'Poland',
+    countryLabelKo: '폴란드',
+    countryCode: 'PL',
+    snsTags: ['poland', 'warsaw'],
+    hnQuery: 'Poland OR Warsaw',
+    region: 'EUR',
+  },
+  {
+    id: 'ua-kyiv',
+    nameEn: 'Kyiv',
+    nameKo: '키이우',
+    lat: 50.4501,
+    lng: 30.5234,
+    timeZone: 'Europe/Kyiv',
+    placeQuery: 'Kyiv, Ukraine',
+    nativeQuery: 'Київ Україна новини',
+    newsQueryEn: 'Kyiv Ukraine breaking news',
+    newsQueryKo: '키이우 우크라이나 이슈',
+    snsQueryEn: 'Ukraine Kyiv trending',
+    snsQueryKo: '우크라이나 키이우 화제',
+    countryLabelEn: 'Ukraine',
+    countryLabelKo: '우크라이나',
+    countryCode: 'UA',
+    snsTags: ['ukraine', 'kyiv'],
+    hnQuery: 'Ukraine OR Kyiv',
+    region: 'EUR',
+  },
+  {
+    id: 'pt-lisbon',
+    nameEn: 'Lisbon',
+    nameKo: '리스본',
+    lat: 38.7223,
+    lng: -9.1393,
+    timeZone: 'Europe/Lisbon',
+    placeQuery: 'Lisbon, Portugal',
+    nativeQuery: 'Lisboa Portugal notícias',
+    newsQueryEn: 'Lisbon Portugal news',
+    newsQueryKo: '리스본 포르투갈 이슈',
+    snsQueryEn: 'Portugal Lisbon trending',
+    snsQueryKo: '포르투갈 리스본 화제',
+    countryLabelEn: 'Portugal',
+    countryLabelKo: '포르투갈',
+    countryCode: 'PT',
+    snsTags: ['portugal', 'lisbon'],
+    hnQuery: 'Portugal OR Lisbon',
+    region: 'EUR',
+  },
+  {
+    id: 'gr-athens',
+    nameEn: 'Athens',
+    nameKo: '아테네',
+    lat: 37.9838,
+    lng: 23.7275,
+    timeZone: 'Europe/Athens',
+    placeQuery: 'Athens, Greece',
+    nativeQuery: 'Αθήνα Ελλάδα ειδήσεις',
+    newsQueryEn: 'Athens Greece news',
+    newsQueryKo: '아테네 그리스 이슈',
+    snsQueryEn: 'Greece Athens trending',
+    snsQueryKo: '그리스 아테네 화제',
+    countryLabelEn: 'Greece',
+    countryLabelKo: '그리스',
+    countryCode: 'GR',
+    snsTags: ['greece', 'athens'],
+    hnQuery: 'Greece OR Athens',
+    region: 'EUR',
+  },
+  {
+    id: 'ie-dublin',
+    nameEn: 'Dublin',
+    nameKo: '더블린',
+    lat: 53.3498,
+    lng: -6.2603,
+    timeZone: 'Europe/Dublin',
+    placeQuery: 'Dublin, Ireland',
+    nativeQuery: 'Dublin Ireland news',
+    newsQueryEn: 'Dublin Ireland news tech',
+    newsQueryKo: '더블린 아일랜드 이슈',
+    snsQueryEn: 'Ireland Dublin trending',
+    snsQueryKo: '아일랜드 더블린 화제',
+    countryLabelEn: 'Ireland',
+    countryLabelKo: '아일랜드',
+    countryCode: 'IE',
+    snsTags: ['ireland', 'dublin'],
+    hnQuery: 'Ireland OR Dublin',
+    region: 'EUR',
+  },
+  {
+    id: 'ru-moscow',
+    nameEn: 'Moscow',
+    nameKo: '모스크바',
+    lat: 55.7558,
+    lng: 37.6173,
+    timeZone: 'Europe/Moscow',
+    placeQuery: 'Moscow, Russia',
+    nativeQuery: 'Москва Россия новости',
+    newsQueryEn: 'Moscow Russia news',
+    newsQueryKo: '모스크바 러시아 이슈',
+    snsQueryEn: 'Moscow Russia trending',
+    snsQueryKo: '러시아 모스크바 화제',
+    countryLabelEn: 'Russia',
+    countryLabelKo: '러시아',
+    countryCode: 'RU',
+    snsTags: ['russia', 'moscow'],
+    hnQuery: 'Russia OR Moscow',
+    region: 'EUR',
+  },
+  // --- Expanded Latin America Hubs (4 new countries) ---
+  {
+    id: 'ar-buenosaires',
+    nameEn: 'Buenos Aires',
+    nameKo: '부에노스아이레스',
+    lat: -34.6037,
+    lng: -58.3816,
+    timeZone: 'America/Argentina/Buenos_Aires',
+    placeQuery: 'Buenos Aires, Argentina',
+    nativeQuery: 'Buenos Aires Argentina noticias',
+    newsQueryEn: 'Buenos Aires Argentina news economy',
+    newsQueryKo: '부에노스아이레스 아르헨티나 이슈',
+    snsQueryEn: 'Argentina Buenos Aires trending',
+    snsQueryKo: '아르헨티나 화제',
+    countryLabelEn: 'Argentina',
+    countryLabelKo: '아르헨티나',
+    countryCode: 'AR',
+    snsTags: ['argentina', 'buenosaires'],
+    hnQuery: 'Argentina',
+    region: 'AMER_S',
+  },
+  {
+    id: 'cl-santiago',
+    nameEn: 'Santiago',
+    nameKo: '산티아고',
+    lat: -33.4489,
+    lng: -70.6693,
+    timeZone: 'America/Santiago',
+    placeQuery: 'Santiago, Chile',
+    nativeQuery: 'Santiago Chile noticias',
+    newsQueryEn: 'Santiago Chile news',
+    newsQueryKo: '산티아고 칠레 이슈',
+    snsQueryEn: 'Chile Santiago trending',
+    snsQueryKo: '칠레 산티아고 화제',
+    countryLabelEn: 'Chile',
+    countryLabelKo: '칠레',
+    countryCode: 'CL',
+    snsTags: ['chile', 'santiago'],
+    hnQuery: 'Chile',
+    region: 'AMER_S',
+  },
+  {
+    id: 'co-bogota',
+    nameEn: 'Bogotá',
+    nameKo: '보고타',
+    lat: 4.711,
+    lng: -74.0721,
+    timeZone: 'America/Bogota',
+    placeQuery: 'Bogota, Colombia',
+    nativeQuery: 'Bogotá Colombia noticias',
+    newsQueryEn: 'Bogota Colombia news',
+    newsQueryKo: '보고타 콜롬비아 이슈',
+    snsQueryEn: 'Colombia Bogota trending',
+    snsQueryKo: '콜롬비아 보고타 화제',
+    countryLabelEn: 'Colombia',
+    countryLabelKo: '콜롬비아',
+    countryCode: 'CO',
+    snsTags: ['colombia', 'bogota'],
+    hnQuery: 'Colombia',
+    region: 'AMER_S',
+  },
+  {
+    id: 'pe-lima',
+    nameEn: 'Lima',
+    nameKo: '리마',
+    lat: -12.0464,
+    lng: -77.0428,
+    timeZone: 'America/Lima',
+    placeQuery: 'Lima, Peru',
+    nativeQuery: 'Lima Perú noticias',
+    newsQueryEn: 'Lima Peru news',
+    newsQueryKo: '리마 페루 이슈',
+    snsQueryEn: 'Peru Lima trending',
+    snsQueryKo: '페루 리마 화제',
+    countryLabelEn: 'Peru',
+    countryLabelKo: '페루',
+    countryCode: 'PE',
+    snsTags: ['peru', 'lima'],
+    hnQuery: 'Peru',
+    region: 'AMER_S',
+  },
+  // --- Expanded Middle East & Africa Hubs (7 new countries) ---
+  {
+    id: 'sa-riyadh',
+    nameEn: 'Riyadh',
+    nameKo: '리야드',
+    lat: 24.7136,
+    lng: 46.6753,
+    timeZone: 'Asia/Riyadh',
+    placeQuery: 'Riyadh, Saudi Arabia',
+    nativeQuery: 'الرياض السعودية أخبار',
+    newsQueryEn: 'Riyadh Saudi Arabia news economy',
+    newsQueryKo: '리야드 사우디아라비아 이슈',
+    snsQueryEn: 'Saudi Arabia Riyadh trending',
+    snsQueryKo: '사우디아라비아 리야드 화제',
+    countryLabelEn: 'Saudi Arabia',
+    countryLabelKo: '사우디아라비아',
+    countryCode: 'SA',
+    snsTags: ['saudiarabia', 'riyadh'],
+    hnQuery: '"Saudi Arabia"',
+    region: 'MEA',
+  },
+  {
+    id: 'il-telaviv',
+    nameEn: 'Tel Aviv',
+    nameKo: '텔아비브',
+    lat: 32.0853,
+    lng: 34.7818,
+    timeZone: 'Asia/Jerusalem',
+    placeQuery: 'Tel Aviv, Israel',
+    nativeQuery: 'תל אביב ישראל חדשות',
+    newsQueryEn: 'Tel Aviv Israel tech news',
+    newsQueryKo: '텔아비브 이스라엘 이슈',
+    snsQueryEn: 'Tel Aviv Israel trending',
+    snsQueryKo: '이스라엘 텔아비브 화제',
+    countryLabelEn: 'Israel',
+    countryLabelKo: '이스라엘',
+    countryCode: 'IL',
+    snsTags: ['israel', 'telaviv'],
+    hnQuery: 'Israel OR "Tel Aviv"',
+    region: 'MEA',
+  },
+  {
+    id: 'qa-doha',
+    nameEn: 'Doha',
+    nameKo: '도하',
+    lat: 25.2854,
+    lng: 51.531,
+    timeZone: 'Asia/Qatar',
+    placeQuery: 'Doha, Qatar',
+    nativeQuery: 'الدوحة قطر أخبار',
+    newsQueryEn: 'Doha Qatar news',
+    newsQueryKo: '도하 카타르 이슈',
+    snsQueryEn: 'Qatar Doha trending',
+    snsQueryKo: '카타르 도하 화제',
+    countryLabelEn: 'Qatar',
+    countryLabelKo: '카타르',
+    countryCode: 'QA',
+    snsTags: ['qatar', 'doha'],
+    hnQuery: 'Qatar',
+    region: 'MEA',
+  },
+  {
+    id: 'eg-cairo',
+    nameEn: 'Cairo',
+    nameKo: '카이로',
+    lat: 30.0444,
+    lng: 31.2357,
+    timeZone: 'Africa/Cairo',
+    placeQuery: 'Cairo, Egypt',
+    nativeQuery: 'القاهرة مصر أخبار',
+    newsQueryEn: 'Cairo Egypt news',
+    newsQueryKo: '카이로 이집트 이슈',
+    snsQueryEn: 'Egypt Cairo trending',
+    snsQueryKo: '이집트 카이로 화제',
+    countryLabelEn: 'Egypt',
+    countryLabelKo: '이집트',
+    countryCode: 'EG',
+    snsTags: ['egypt', 'cairo'],
+    hnQuery: 'Egypt',
+    region: 'MEA',
+  },
+  {
+    id: 'ng-lagos',
+    nameEn: 'Lagos',
+    nameKo: '라고스',
+    lat: 6.5244,
+    lng: 3.3792,
+    timeZone: 'Africa/Lagos',
+    placeQuery: 'Lagos, Nigeria',
+    nativeQuery: 'Lagos Nigeria news',
+    newsQueryEn: 'Lagos Nigeria breaking news',
+    newsQueryKo: '라고스 나이지리아 이슈',
+    snsQueryEn: 'Nigeria Lagos trending',
+    snsQueryKo: '나이지리아 라고스 화제',
+    countryLabelEn: 'Nigeria',
+    countryLabelKo: '나이지리아',
+    countryCode: 'NG',
+    snsTags: ['nigeria', 'lagos'],
+    hnQuery: 'Nigeria',
+    region: 'MEA',
+  },
+  {
+    id: 'ke-nairobi',
+    nameEn: 'Nairobi',
+    nameKo: '나이로비',
+    lat: -1.2921,
+    lng: 36.8219,
+    timeZone: 'Africa/Nairobi',
+    placeQuery: 'Nairobi, Kenya',
+    nativeQuery: 'Nairobi Kenya news',
+    newsQueryEn: 'Nairobi Kenya breaking news',
+    newsQueryKo: '나이로비 케냐 이슈',
+    snsQueryEn: 'Kenya Nairobi trending',
+    snsQueryKo: '케냐 나이로비 화제',
+    countryLabelEn: 'Kenya',
+    countryLabelKo: '케냐',
+    countryCode: 'KE',
+    snsTags: ['kenya', 'nairobi'],
+    hnQuery: 'Kenya',
+    region: 'MEA',
+  },
+  {
+    id: 'ma-casablanca',
+    nameEn: 'Casablanca',
+    nameKo: '카사블랑카',
+    lat: 33.5731,
+    lng: -7.5898,
+    timeZone: 'Africa/Casablanca',
+    placeQuery: 'Casablanca, Morocco',
+    nativeQuery: 'Casablanca Maroc actualités',
+    newsQueryEn: 'Casablanca Morocco news',
+    newsQueryKo: '카사블랑카 모로코 이슈',
+    snsQueryEn: 'Morocco Casablanca trending',
+    snsQueryKo: '모로코 카사블랑카 화제',
+    countryLabelEn: 'Morocco',
+    countryLabelKo: '모로코',
+    countryCode: 'MA',
+    snsTags: ['morocco', 'casablanca'],
+    hnQuery: 'Morocco',
+    region: 'MEA',
+  },
+  // --- v1.8.0 Expanded APAC Hubs (+4 countries) ---
+  {
+    id: 'bd-dhaka',
+    nameEn: 'Dhaka',
+    nameKo: '다카',
+    lat: 23.8103,
+    lng: 90.4125,
+    timeZone: 'Asia/Dhaka',
+    placeQuery: 'Dhaka, Bangladesh',
+    nativeQuery: 'ঢাকা বাংলাদেশ সংবাদ',
+    newsQueryEn: 'Dhaka Bangladesh news',
+    newsQueryKo: '다카 방글라데시 이슈',
+    snsQueryEn: 'Bangladesh Dhaka trending',
+    snsQueryKo: '방글라데시 화제',
+    countryLabelEn: 'Bangladesh',
+    countryLabelKo: '방글라데시',
+    countryCode: 'BD',
+    snsTags: ['bangladesh', 'dhaka'],
+    hnQuery: 'Bangladesh',
+    region: 'APAC',
+  },
+  {
+    id: 'lk-colombo',
+    nameEn: 'Colombo',
+    nameKo: '콜롬보',
+    lat: 6.9271,
+    lng: 79.8612,
+    timeZone: 'Asia/Colombo',
+    placeQuery: 'Colombo, Sri Lanka',
+    nativeQuery: 'Colombo Sri Lanka news',
+    newsQueryEn: 'Colombo Sri Lanka news',
+    newsQueryKo: '콜롬보 스리랑카 이슈',
+    snsQueryEn: 'Sri Lanka Colombo trending',
+    snsQueryKo: '스리랑카 화제',
+    countryLabelEn: 'Sri Lanka',
+    countryLabelKo: '스리랑카',
+    countryCode: 'LK',
+    snsTags: ['srilanka', 'colombo'],
+    hnQuery: '"Sri Lanka"',
+    region: 'APAC',
+  },
+  {
+    id: 'uz-tashkent',
+    nameEn: 'Tashkent',
+    nameKo: '타슈켄트',
+    lat: 41.2995,
+    lng: 69.2401,
+    timeZone: 'Asia/Tashkent',
+    placeQuery: 'Tashkent, Uzbekistan',
+    nativeQuery: 'Ташкент Узбекистан новости',
+    newsQueryEn: 'Tashkent Uzbekistan news',
+    newsQueryKo: '타슈켄트 우즈베키스탄 이슈',
+    snsQueryEn: 'Uzbekistan Tashkent trending',
+    snsQueryKo: '우즈베키스탄 화제',
+    countryLabelEn: 'Uzbekistan',
+    countryLabelKo: '우즈베키스탄',
+    countryCode: 'UZ',
+    snsTags: ['uzbekistan', 'tashkent'],
+    hnQuery: 'Uzbekistan',
+    region: 'APAC',
+  },
+  {
+    id: 'np-kathmandu',
+    nameEn: 'Kathmandu',
+    nameKo: '카트만두',
+    lat: 27.7172,
+    lng: 85.324,
+    timeZone: 'Asia/Kathmandu',
+    placeQuery: 'Kathmandu, Nepal',
+    nativeQuery: 'Kathmandu Nepal news',
+    newsQueryEn: 'Kathmandu Nepal news',
+    newsQueryKo: '카트만두 네팔 이슈',
+    snsQueryEn: 'Nepal Kathmandu trending',
+    snsQueryKo: '네팔 화제',
+    countryLabelEn: 'Nepal',
+    countryLabelKo: '네팔',
+    countryCode: 'NP',
+    snsTags: ['nepal', 'kathmandu'],
+    hnQuery: 'Nepal',
+    region: 'APAC',
+  },
+  // --- v1.8.0 Expanded Europe Hubs (+8 countries) ---
+  {
+    id: 'at-vienna',
+    nameEn: 'Vienna',
+    nameKo: '빈',
+    lat: 48.2082,
+    lng: 16.3738,
+    timeZone: 'Europe/Vienna',
+    placeQuery: 'Vienna, Austria',
+    nativeQuery: 'Wien Österreich Nachrichten',
+    newsQueryEn: 'Vienna Austria news',
+    newsQueryKo: '빈 오스트리아 이슈',
+    snsQueryEn: 'Austria Vienna trending',
+    snsQueryKo: '오스트리아 빈 화제',
+    countryLabelEn: 'Austria',
+    countryLabelKo: '오스트리아',
+    countryCode: 'AT',
+    snsTags: ['austria', 'vienna'],
+    hnQuery: 'Austria OR Vienna',
+    region: 'EUR',
+  },
+  {
+    id: 'be-brussels',
+    nameEn: 'Brussels',
+    nameKo: '브뤼셀',
+    lat: 50.8503,
+    lng: 4.3517,
+    timeZone: 'Europe/Brussels',
+    placeQuery: 'Brussels, Belgium',
+    nativeQuery: 'Bruxelles Belgique actualités',
+    newsQueryEn: 'Brussels Belgium EU news',
+    newsQueryKo: '브뤼셀 벨기에 이슈',
+    snsQueryEn: 'Belgium Brussels EU trending',
+    snsQueryKo: '벨기에 브뤼셀 화제',
+    countryLabelEn: 'Belgium',
+    countryLabelKo: '벨기에',
+    countryCode: 'BE',
+    snsTags: ['belgium', 'brussels'],
+    hnQuery: 'Belgium OR Brussels',
+    region: 'EUR',
+  },
+  {
+    id: 'dk-copenhagen',
+    nameEn: 'Copenhagen',
+    nameKo: '코펜하겐',
+    lat: 55.6761,
+    lng: 12.5683,
+    timeZone: 'Europe/Copenhagen',
+    placeQuery: 'Copenhagen, Denmark',
+    nativeQuery: 'København Danmark nyheder',
+    newsQueryEn: 'Copenhagen Denmark news',
+    newsQueryKo: '코펜하겐 덴마크 이슈',
+    snsQueryEn: 'Denmark Copenhagen trending',
+    snsQueryKo: '덴마크 화제',
+    countryLabelEn: 'Denmark',
+    countryLabelKo: '덴마크',
+    countryCode: 'DK',
+    snsTags: ['denmark', 'copenhagen'],
+    hnQuery: 'Denmark OR Copenhagen',
+    region: 'EUR',
+  },
+  {
+    id: 'fi-helsinki',
+    nameEn: 'Helsinki',
+    nameKo: '헬싱키',
+    lat: 60.1699,
+    lng: 24.9384,
+    timeZone: 'Europe/Helsinki',
+    placeQuery: 'Helsinki, Finland',
+    nativeQuery: 'Helsinki Suomi uutiset',
+    newsQueryEn: 'Helsinki Finland news',
+    newsQueryKo: '헬싱키 핀란드 이슈',
+    snsQueryEn: 'Finland Helsinki trending',
+    snsQueryKo: '핀란드 화제',
+    countryLabelEn: 'Finland',
+    countryLabelKo: '핀란드',
+    countryCode: 'FI',
+    snsTags: ['finland', 'helsinki'],
+    hnQuery: 'Finland OR Helsinki',
+    region: 'EUR',
+  },
+  {
+    id: 'cz-prague',
+    nameEn: 'Prague',
+    nameKo: '프라하',
+    lat: 50.0755,
+    lng: 14.4378,
+    timeZone: 'Europe/Prague',
+    placeQuery: 'Prague, Czechia',
+    nativeQuery: 'Praha Česko zprávy',
+    newsQueryEn: 'Prague Czechia news',
+    newsQueryKo: '프라하 체코 이슈',
+    snsQueryEn: 'Czechia Prague trending',
+    snsQueryKo: '체코 프라하 화제',
+    countryLabelEn: 'Czechia',
+    countryLabelKo: '체코',
+    countryCode: 'CZ',
+    snsTags: ['czechia', 'prague'],
+    hnQuery: 'Czechia OR Prague',
+    region: 'EUR',
+  },
+  {
+    id: 'ro-bucharest',
+    nameEn: 'Bucharest',
+    nameKo: '부쿠레슈티',
+    lat: 44.4268,
+    lng: 26.1025,
+    timeZone: 'Europe/Bucharest',
+    placeQuery: 'Bucharest, Romania',
+    nativeQuery: 'București România știri',
+    newsQueryEn: 'Bucharest Romania news',
+    newsQueryKo: '부쿠레슈티 루마니아 이슈',
+    snsQueryEn: 'Romania Bucharest trending',
+    snsQueryKo: '루마니아 화제',
+    countryLabelEn: 'Romania',
+    countryLabelKo: '루마니아',
+    countryCode: 'RO',
+    snsTags: ['romania', 'bucharest'],
+    hnQuery: 'Romania',
+    region: 'EUR',
+  },
+  {
+    id: 'hu-budapest',
+    nameEn: 'Budapest',
+    nameKo: '부다페스트',
+    lat: 47.4979,
+    lng: 19.0402,
+    timeZone: 'Europe/Budapest',
+    placeQuery: 'Budapest, Hungary',
+    nativeQuery: 'Budapest Magyarország hírek',
+    newsQueryEn: 'Budapest Hungary news',
+    newsQueryKo: '부다페스트 헝가리 이슈',
+    snsQueryEn: 'Hungary Budapest trending',
+    snsQueryKo: '헝가리 부다페스트 화제',
+    countryLabelEn: 'Hungary',
+    countryLabelKo: '헝가리',
+    countryCode: 'HU',
+    snsTags: ['hungary', 'budapest'],
+    hnQuery: 'Hungary OR Budapest',
+    region: 'EUR',
+  },
+  {
+    id: 'rs-belgrade',
+    nameEn: 'Belgrade',
+    nameKo: '베오그라드',
+    lat: 44.7866,
+    lng: 20.4489,
+    timeZone: 'Europe/Belgrade',
+    placeQuery: 'Belgrade, Serbia',
+    nativeQuery: 'Београд Србија вести',
+    newsQueryEn: 'Belgrade Serbia news',
+    newsQueryKo: '베오그라드 세르비아 이슈',
+    snsQueryEn: 'Serbia Belgrade trending',
+    snsQueryKo: '세르비아 화제',
+    countryLabelEn: 'Serbia',
+    countryLabelKo: '세르비아',
+    countryCode: 'RS',
+    snsTags: ['serbia', 'belgrade'],
+    hnQuery: 'Serbia',
+    region: 'EUR',
+  },
+  // --- v1.8.0 Expanded Latin America Hubs (+5 countries) ---
+  {
+    id: 've-caracas',
+    nameEn: 'Caracas',
+    nameKo: '카라카스',
+    lat: 10.4806,
+    lng: -66.9036,
+    timeZone: 'America/Caracas',
+    placeQuery: 'Caracas, Venezuela',
+    nativeQuery: 'Caracas Venezuela noticias',
+    newsQueryEn: 'Caracas Venezuela news',
+    newsQueryKo: '카라카스 베네수엘라 이슈',
+    snsQueryEn: 'Venezuela Caracas trending',
+    snsQueryKo: '베네수엘라 화제',
+    countryLabelEn: 'Venezuela',
+    countryLabelKo: '베네수엘라',
+    countryCode: 'VE',
+    snsTags: ['venezuela', 'caracas'],
+    hnQuery: 'Venezuela',
+    region: 'AMER_S',
+  },
+  {
+    id: 'ec-quito',
+    nameEn: 'Quito',
+    nameKo: '키토',
+    lat: -0.1807,
+    lng: -78.4678,
+    timeZone: 'America/Guayaquil',
+    placeQuery: 'Quito, Ecuador',
+    nativeQuery: 'Quito Ecuador noticias',
+    newsQueryEn: 'Quito Ecuador news',
+    newsQueryKo: '키토 에콰도르 이슈',
+    snsQueryEn: 'Ecuador Quito trending',
+    snsQueryKo: '에콰도르 화제',
+    countryLabelEn: 'Ecuador',
+    countryLabelKo: '에콰도르',
+    countryCode: 'EC',
+    snsTags: ['ecuador', 'quito'],
+    hnQuery: 'Ecuador',
+    region: 'AMER_S',
+  },
+  {
+    id: 'uy-montevideo',
+    nameEn: 'Montevideo',
+    nameKo: '몬테비데오',
+    lat: -34.9011,
+    lng: -56.1645,
+    timeZone: 'America/Montevideo',
+    placeQuery: 'Montevideo, Uruguay',
+    nativeQuery: 'Montevideo Uruguay noticias',
+    newsQueryEn: 'Montevideo Uruguay news',
+    newsQueryKo: '몬테비데오 우루과이 이슈',
+    snsQueryEn: 'Uruguay Montevideo trending',
+    snsQueryKo: '우루과이 화제',
+    countryLabelEn: 'Uruguay',
+    countryLabelKo: '우루과이',
+    countryCode: 'UY',
+    snsTags: ['uruguay', 'montevideo'],
+    hnQuery: 'Uruguay',
+    region: 'AMER_S',
+  },
+  {
+    id: 'cr-sanjose',
+    nameEn: 'San José',
+    nameKo: '산호세',
+    lat: 9.9281,
+    lng: -84.0907,
+    timeZone: 'America/Costa_Rica',
+    placeQuery: 'San Jose, Costa Rica',
+    nativeQuery: 'San José Costa Rica noticias',
+    newsQueryEn: 'San Jose Costa Rica news',
+    newsQueryKo: '산호세 코스타리카 이슈',
+    snsQueryEn: 'Costa Rica trending',
+    snsQueryKo: '코스타리카 화제',
+    countryLabelEn: 'Costa Rica',
+    countryLabelKo: '코스타리카',
+    countryCode: 'CR',
+    snsTags: ['costarica'],
+    hnQuery: '"Costa Rica"',
+    region: 'AMER_S',
+  },
+  {
+    id: 'do-santodomingo',
+    nameEn: 'Santo Domingo',
+    nameKo: '산토도밍고',
+    lat: 18.4861,
+    lng: -69.9312,
+    timeZone: 'America/Santo_Domingo',
+    placeQuery: 'Santo Domingo, Dominican Republic',
+    nativeQuery: 'Santo Domingo República Dominicana noticias',
+    newsQueryEn: 'Santo Domingo Dominican Republic news',
+    newsQueryKo: '산토도밍고 도미니카공화국 이슈',
+    snsQueryEn: 'Dominican Republic trending',
+    snsQueryKo: '도미니카공화국 화제',
+    countryLabelEn: 'Dominican Rep.',
+    countryLabelKo: '도미니카공화국',
+    countryCode: 'DO',
+    snsTags: ['dominicanrepublic'],
+    hnQuery: '"Dominican Republic"',
+    region: 'AMER_S',
+  },
+  // --- v1.8.0 Expanded Middle East & Africa Hubs (+6 countries) ---
+  {
+    id: 'kw-kuwait',
+    nameEn: 'Kuwait City',
+    nameKo: '쿠웨이트시티',
+    lat: 29.3759,
+    lng: 47.9774,
+    timeZone: 'Asia/Kuwait',
+    placeQuery: 'Kuwait City, Kuwait',
+    nativeQuery: 'الكويت أخبار',
+    newsQueryEn: 'Kuwait City news',
+    newsQueryKo: '쿠웨이트 이슈',
+    snsQueryEn: 'Kuwait trending',
+    snsQueryKo: '쿠웨이트 화제',
+    countryLabelEn: 'Kuwait',
+    countryLabelKo: '쿠웨이트',
+    countryCode: 'KW',
+    snsTags: ['kuwait'],
+    hnQuery: 'Kuwait',
+    region: 'MEA',
+  },
+  {
+    id: 'jo-amman',
+    nameEn: 'Amman',
+    nameKo: '암만',
+    lat: 31.9454,
+    lng: 35.9284,
+    timeZone: 'Asia/Amman',
+    placeQuery: 'Amman, Jordan',
+    nativeQuery: 'عمان الأردن أخبار',
+    newsQueryEn: 'Amman Jordan news',
+    newsQueryKo: '암만 요르단 이슈',
+    snsQueryEn: 'Jordan Amman trending',
+    snsQueryKo: '요르단 화제',
+    countryLabelEn: 'Jordan',
+    countryLabelKo: '요르단',
+    countryCode: 'JO',
+    snsTags: ['jordan', 'amman'],
+    hnQuery: 'Jordan',
+    region: 'MEA',
+  },
+  {
+    id: 'dz-algiers',
+    nameEn: 'Algiers',
+    nameKo: '알제',
+    lat: 36.7538,
+    lng: 3.0588,
+    timeZone: 'Africa/Algiers',
+    placeQuery: 'Algiers, Algeria',
+    nativeQuery: 'Alger Algérie actualités',
+    newsQueryEn: 'Algiers Algeria news',
+    newsQueryKo: '알제 알제리 이슈',
+    snsQueryEn: 'Algeria Algiers trending',
+    snsQueryKo: '알제리 화제',
+    countryLabelEn: 'Algeria',
+    countryLabelKo: '알제리',
+    countryCode: 'DZ',
+    snsTags: ['algeria', 'algiers'],
+    hnQuery: 'Algeria',
+    region: 'MEA',
+  },
+  {
+    id: 'gh-accra',
+    nameEn: 'Accra',
+    nameKo: '아크라',
+    lat: 5.6037,
+    lng: -0.187,
+    timeZone: 'Africa/Accra',
+    placeQuery: 'Accra, Ghana',
+    nativeQuery: 'Accra Ghana news',
+    newsQueryEn: 'Accra Ghana news',
+    newsQueryKo: '아크라 가나 이슈',
+    snsQueryEn: 'Ghana Accra trending',
+    snsQueryKo: '가나 화제',
+    countryLabelEn: 'Ghana',
+    countryLabelKo: '가나',
+    countryCode: 'GH',
+    snsTags: ['ghana', 'accra'],
+    hnQuery: 'Ghana',
+    region: 'MEA',
+  },
+  {
+    id: 'et-addisababa',
+    nameEn: 'Addis Ababa',
+    nameKo: '아디스아바바',
+    lat: 9.032,
+    lng: 38.7469,
+    timeZone: 'Africa/Addis_Ababa',
+    placeQuery: 'Addis Ababa, Ethiopia',
+    nativeQuery: 'Addis Ababa Ethiopia news',
+    newsQueryEn: 'Addis Ababa Ethiopia news',
+    newsQueryKo: '아디스아바바 에티오피아 이슈',
+    snsQueryEn: 'Ethiopia Addis Ababa trending',
+    snsQueryKo: '에티오피아 화제',
+    countryLabelEn: 'Ethiopia',
+    countryLabelKo: '에티오피아',
+    countryCode: 'ET',
+    snsTags: ['ethiopia'],
+    hnQuery: 'Ethiopia',
+    region: 'MEA',
+  },
+  {
+    id: 'tz-daressalaam',
+    nameEn: 'Dar es Salaam',
+    nameKo: '다르에스살람',
+    lat: -6.7924,
+    lng: 39.2083,
+    timeZone: 'Africa/Dar_es_Salaam',
+    placeQuery: 'Dar es Salaam, Tanzania',
+    nativeQuery: 'Dar es Salaam Tanzania news',
+    newsQueryEn: 'Dar es Salaam Tanzania news',
+    newsQueryKo: '다르에스살람 탄자니아 이슈',
+    snsQueryEn: 'Tanzania trending',
+    snsQueryKo: '탄자니아 화제',
+    countryLabelEn: 'Tanzania',
+    countryLabelKo: '탄자니아',
+    countryCode: 'TZ',
+    snsTags: ['tanzania'],
+    hnQuery: 'Tanzania',
+    region: 'MEA',
+  },
 ];
 
 const KO_SHORT_QUERY_ALIASES = {
@@ -655,15 +1795,67 @@ const KO_SHORT_QUERY_ALIASES = {
   싱가포르: 'Singapore',
   두바이: 'Dubai',
   뉴욕: 'New York',
+  태국: 'Bangkok',
+  방콕: 'Bangkok',
+  베트남: 'Hanoi',
+  하노이: 'Hanoi',
+  인도네시아: 'Jakarta',
+  자카르타: 'Jakarta',
+  필리핀: 'Manila',
+  말레이시아: 'Kuala Lumpur',
+  러시아: 'Moscow',
+  모스크바: 'Moscow',
+  우크라이나: 'Kyiv',
+  폴란드: 'Warsaw',
+  스웨덴: 'Stockholm',
+  노르웨이: 'Oslo',
+  네덜란드: 'Amsterdam',
+  스위스: 'Zurich',
+  이집트: 'Cairo',
+  사우디: 'Riyadh',
+  아르헨티나: 'Buenos Aires',
+  칠레: 'Santiago',
+  콜롬비아: 'Bogota',
+  페루: 'Lima',
+  나이지리아: 'Lagos',
+  케냐: 'Nairobi',
+  뉴질랜드: 'Auckland',
+  방글라데시: 'Dhaka',
+  스리랑카: 'Colombo',
+  우즈베키스탄: 'Tashkent',
+  네팔: 'Kathmandu',
+  오스트리아: 'Vienna',
+  벨기에: 'Brussels',
+  덴마크: 'Copenhagen',
+  핀란드: 'Helsinki',
+  체코: 'Prague',
+  루마니아: 'Bucharest',
+  헝가리: 'Budapest',
+  세르비아: 'Belgrade',
+  베네수엘라: 'Caracas',
+  에콰도르: 'Quito',
+  우루과이: 'Montevideo',
+  코스타리카: 'San Jose',
+  쿠웨이트: 'Kuwait City',
+  요르단: 'Amman',
+  알제리: 'Algiers',
+  가나: 'Accra',
+  에티오피아: 'Addis Ababa',
+  탄자니아: 'Dar es Salaam',
 };
 
 const placeCache = new Map();
 const rawHubTopicCache = new Map();
 const hubTopicCache = new Map();
 const countryTrendsCache = new Map();
+const countryTrendsInFlight = new Map();
+const wikimediaCountryCache = new Map();
+const wikimediaInFlight = new Map();
+const WIKIMEDIA_CACHE_TTL_MS = 20 * 60 * 1000;
 const weatherCache = new Map();
 const translationCache = new Map();
 let globalMastodonCache = { ts: 0, tags: [] };
+let globalBlueskyCache = { ts: 0, items: [] };
 const globalPulseSnapshots = new Map(); // keyed by lang ('en' | 'ko')
 
 function normLang(raw) {
@@ -790,8 +1982,8 @@ function makeShortTrendLabel(leadHeadline = '', keywords = [], trendKeyword = ''
 async function fetchGoogleNewsRss(url, limit = 6, defaultSourceType = 'NEWS', lang = 'en') {
   try {
     const resp = await fetch(url, {
-      headers: { 'User-Agent': 'GlobalTopicPulse3D/1.1' },
-      signal: AbortSignal.timeout(4500),
+      headers: { 'User-Agent': 'GlobalTopicPulse3D/1.8' },
+      signal: AbortSignal.timeout(2400),
     });
     if (!resp.ok) return [];
     const xml = await resp.text();
@@ -815,6 +2007,7 @@ async function fetchGoogleNewsRss(url, limit = 6, defaultSourceType = 'NEWS', la
         url: link,
         publishedAt: Number.isFinite(ts) ? new Date(ts).toISOString() : new Date().toISOString(),
         sourceType: defaultSourceType,
+        channel: 'NEWS',
         platform:
           defaultSourceType === 'SNS'
             ? lang === 'ko'
@@ -832,51 +2025,250 @@ async function fetchGoogleNewsRss(url, limit = 6, defaultSourceType = 'NEWS', la
   }
 }
 
+let trendsActiveCount = 0;
+const trendsWaitQueue = [];
+const MAX_CONCURRENT_TRENDS = 8;
+
+async function withTrendsSlot(fn) {
+  if (trendsActiveCount >= MAX_CONCURRENT_TRENDS) {
+    await new Promise((resolve) => trendsWaitQueue.push(resolve));
+  }
+  trendsActiveCount += 1;
+  try {
+    return await fn();
+  } finally {
+    trendsActiveCount -= 1;
+    const next = trendsWaitQueue.shift();
+    if (next) next();
+  }
+}
+
 async function fetchCountryTrends(countryCode) {
   if (!countryCode) return [];
   const cacheKey = String(countryCode).toUpperCase();
   const cached = countryTrendsCache.get(cacheKey);
   if (cached && Date.now() - cached.ts < 90 * 1000) return cached.items;
 
-  try {
-    const url = `https://trends.google.com/trending/rss?geo=${encodeURIComponent(cacheKey)}`;
-    const resp = await fetch(url, {
-      headers: { 'User-Agent': 'GlobalTopicPulse3D/1.5' },
-      signal: AbortSignal.timeout(4500),
-    });
-    if (!resp.ok) return [];
-    const xml = await resp.text();
-    const blocks = xml.match(/<item>[\s\S]*?<\/item>/gi) || [];
-    const items = [];
-    for (const block of blocks.slice(0, 10)) {
-      const keyword = extractXmlTag(block, 'title');
-      const traffic = extractXmlTag(block, 'ht:approx_traffic') || '';
-      const newsTitle = extractXmlTag(block, 'ht:news_item_title');
-      const newsUrl = extractXmlTag(block, 'ht:news_item_url') || extractXmlTag(block, 'link');
-      const newsSource = extractXmlTag(block, 'ht:news_item_source') || 'Trends';
-      const pubDate = extractXmlTag(block, 'pubDate');
-      if (!keyword) continue;
-      const ts = pubDate ? Date.parse(pubDate) : Date.now();
-      const originalTitle = newsTitle ? `${keyword} — ${newsTitle}` : keyword;
-      items.push({
-        id: `tr-${cacheKey}-${Buffer.from(keyword).toString('base64url').slice(0, 14)}`,
-        title: originalTitle,
-        originalTitle,
-        keyword,
-        traffic,
-        publisher: newsSource,
-        url: newsUrl,
-        publishedAt: Number.isFinite(ts) ? new Date(ts).toISOString() : new Date().toISOString(),
-        sourceType: 'TREND',
-        platform: traffic ? `Trending (${traffic})` : 'Trending',
-        category: classifyTopicCategory(`${keyword} ${newsTitle}`, 'TREND'),
-        tags: [keyword],
+  const existing = countryTrendsInFlight.get(cacheKey);
+  if (existing) return existing;
+
+  const task = withTrendsSlot(async () => {
+    try {
+      const url = `https://trends.google.com/trending/rss?geo=${encodeURIComponent(cacheKey)}`;
+      const resp = await fetch(url, {
+        headers: { 'User-Agent': 'GlobalTopicPulse3D/1.8' },
+        signal: AbortSignal.timeout(2800),
       });
+      if (!resp.ok) return [];
+      const xml = await resp.text();
+      const blocks = xml.match(/<item>[\s\S]*?<\/item>/gi) || [];
+      const items = [];
+      for (const block of blocks.slice(0, 10)) {
+        const keyword = extractXmlTag(block, 'title');
+        const traffic = extractXmlTag(block, 'ht:approx_traffic') || '';
+        const newsTitle = extractXmlTag(block, 'ht:news_item_title');
+        const newsUrl = extractXmlTag(block, 'ht:news_item_url') || extractXmlTag(block, 'link');
+        const newsSource = extractXmlTag(block, 'ht:news_item_source') || 'Trends';
+        const pubDate = extractXmlTag(block, 'pubDate');
+        if (!keyword) continue;
+        const ts = pubDate ? Date.parse(pubDate) : Date.now();
+        const originalTitle = newsTitle ? `${keyword} — ${newsTitle}` : keyword;
+        items.push({
+          id: `tr-${cacheKey}-${Buffer.from(keyword).toString('base64url').slice(0, 14)}`,
+          title: originalTitle,
+          originalTitle,
+          keyword,
+          traffic,
+          publisher: newsSource,
+          url: newsUrl,
+          publishedAt: Number.isFinite(ts) ? new Date(ts).toISOString() : new Date().toISOString(),
+          sourceType: 'TREND',
+          channel: 'TRENDS',
+          platform: traffic ? `Trending (${traffic})` : 'Trending',
+          category: classifyTopicCategory(`${keyword} ${newsTitle}`, 'TREND'),
+          tags: [keyword],
+        });
+      }
+      if (items.length > 0) {
+        countryTrendsCache.set(cacheKey, { ts: Date.now(), items });
+      }
+      return items;
+    } catch {
+      return [];
+    } finally {
+      countryTrendsInFlight.delete(cacheKey);
     }
-    countryTrendsCache.set(cacheKey, { ts: Date.now(), items });
-    return items;
+  });
+
+  countryTrendsInFlight.set(cacheKey, task);
+  return task;
+}
+
+const WIKI_SKIP_TITLES = new Set([
+  'main_page',
+  '-',
+  '404.php',
+  '위키백과',
+  '메인페이지',
+  '위키백과:대문',
+  'メインページ',
+  '首页',
+  'página_principal',
+  'pagina_principale',
+  'заглавная_страница',
+  'الصفحة_الرئيسية',
+  'accueil_principal',
+  'hauptseite',
+  'hoofdpagina',
+  'strona_główna',
+  'huvudsida',
+  'forside',
+  'etusivu',
+  'ana_sayfa',
+  'trang_chính',
+  'หน้าหลัก',
+  'halaman_utama',
+  'laman_utama',
+  'wikipédia:accueil_principal',
+]);
+
+async function fetchWikimediaCountryTop(countryCode, limit = 6) {
+  if (!countryCode) return [];
+  const cc = String(countryCode).trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(cc)) return [];
+
+  const cached = wikimediaCountryCache.get(cc);
+  if (cached && Date.now() - cached.ts < WIKIMEDIA_CACHE_TTL_MS) {
+    return cached.items.slice(0, limit);
+  }
+  const existing = wikimediaInFlight.get(cc);
+  if (existing) {
+    const res = await existing;
+    return res.slice(0, limit);
+  }
+
+  const task = (async () => {
+    const ua = 'GlobalTopicPulse3D/1.8 (https://github.com/MinaryHub/global-topic-pulse-3d)';
+    const offsetsMs = [32 * 3600 * 1000, 56 * 3600 * 1000];
+    try {
+      let json = null;
+      for (const offset of offsetsMs) {
+        const dt = new Date(Date.now() - offset);
+        const y = dt.getUTCFullYear();
+        const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+        const d = String(dt.getUTCDate()).padStart(2, '0');
+        const url = `https://wikimedia.org/api/rest_v1/metrics/pageviews/top-per-country/${encodeURIComponent(cc)}/all-access/${y}/${m}/${d}`;
+        const resp = await fetch(url, {
+          headers: { 'User-Agent': ua },
+          signal: AbortSignal.timeout(2800),
+        });
+        if (resp.ok) {
+          json = await resp.json().catch(() => null);
+          break;
+        }
+        if (resp.status !== 404) break;
+      }
+
+      const rawArticles = Array.isArray(json?.items?.[0]?.articles) ? json.items[0].articles : [];
+      const items = [];
+      const seen = new Set();
+      for (const a of rawArticles) {
+        const project = String(a?.project || '').trim();
+        if (!project.endsWith('.wikipedia')) continue;
+        const rawArt = String(a?.article || '').trim();
+        if (!rawArt || rawArt.includes(':')) continue;
+        const lowerArt = rawArt.toLowerCase();
+        if (WIKI_SKIP_TITLES.has(lowerArt)) continue;
+        const cleanTitle = rawArt.replace(/_/g, ' ').trim();
+        if (cleanTitle.length < 2 || /^\d+$/.test(cleanTitle)) continue;
+        const dedupeKey = normalizeCompareText(cleanTitle);
+        if (!dedupeKey || seen.has(dedupeKey)) continue;
+        seen.add(dedupeKey);
+
+        const views = Number(a?.views_ceil) || 0;
+        const traffic =
+          views >= 1_000_000
+            ? `${(views / 1_000_000).toFixed(1)}M`
+            : views >= 1_000
+              ? `${Math.round(views / 1_000)}K`
+              : String(views);
+
+        items.push({
+          id: `wk-${cc}-${Buffer.from(rawArt).toString('base64url').slice(0, 14)}`,
+          title: cleanTitle,
+          originalTitle: cleanTitle,
+          keyword: cleanTitle,
+          traffic,
+          publisher: `${project}.org`,
+          url: `https://${project}.org/wiki/${encodeURIComponent(rawArt)}`,
+          publishedAt: new Date().toISOString(),
+          sourceType: 'TREND',
+          channel: 'WIKI',
+          platform: 'Wikipedia',
+          category: classifyTopicCategory(cleanTitle, 'TREND'),
+          tags: [cleanTitle],
+        });
+        if (items.length >= 10) break;
+      }
+
+      wikimediaCountryCache.set(cc, { ts: Date.now(), items });
+      return items;
+    } catch {
+      wikimediaCountryCache.set(cc, { ts: Date.now(), items: [] });
+      return [];
+    } finally {
+      wikimediaInFlight.delete(cc);
+    }
+  })();
+
+  wikimediaInFlight.set(cc, task);
+  const res = await task;
+  return res.slice(0, limit);
+}
+
+async function fetchBlueskyTrendingTopics(limit = 10) {
+  if (Date.now() - globalBlueskyCache.ts < 90 * 1000 && globalBlueskyCache.items.length > 0) {
+    return globalBlueskyCache.items.slice(0, limit);
+  }
+  try {
+    const url = `https://public.api.bsky.app/xrpc/app.bsky.unspecced.getTrendingTopics?limit=${limit}`;
+    const resp = await fetch(url, {
+      headers: { 'User-Agent': 'GlobalTopicPulse3D/1.8' },
+      signal: AbortSignal.timeout(2800),
+    });
+    if (!resp.ok) return globalBlueskyCache.items.slice(0, limit);
+    const data = await resp.json().catch(() => null);
+    const topics = Array.isArray(data?.topics) ? data.topics : [];
+    const items = topics
+      .map((t, idx) => {
+        const name = String(t?.displayName || t?.topic || '').trim();
+        if (!name) return null;
+        const desc = String(t?.description || '').trim();
+        const originalTitle = desc ? `${name} — ${desc}` : name;
+        const rawLink = String(t?.link || '').trim();
+        const urlResolved = rawLink.startsWith('http')
+          ? rawLink
+          : `https://bsky.app${rawLink.startsWith('/') ? rawLink : ''}`;
+        return {
+          id: `bsky-${idx}-${Buffer.from(name).toString('base64url').slice(0, 12)}`,
+          title: originalTitle,
+          originalTitle,
+          keyword: name,
+          publisher: 'Bluesky Pulse',
+          url: urlResolved,
+          publishedAt: new Date().toISOString(),
+          sourceType: 'SNS',
+          channel: 'BLUESKY',
+          platform: 'Bluesky',
+          category: classifyTopicCategory(`${name} ${desc}`, 'SNS'),
+          tags: [name],
+        };
+      })
+      .filter(Boolean);
+    globalBlueskyCache = { ts: Date.now(), items };
+    return items.slice(0, limit);
   } catch {
-    return [];
+    return globalBlueskyCache.items.slice(0, limit);
   }
 }
 
@@ -886,8 +2278,8 @@ async function fetchMastodonTagPosts(tag, limit = 4) {
   try {
     const url = `https://mastodon.social/api/v1/timelines/tag/${encodeURIComponent(cleanTag)}?limit=${limit}`;
     const resp = await fetch(url, {
-      headers: { 'User-Agent': 'GlobalTopicPulse3D/1.1' },
-      signal: AbortSignal.timeout(4200),
+      headers: { 'User-Agent': 'GlobalTopicPulse3D/1.8' },
+      signal: AbortSignal.timeout(3400),
     });
     if (!resp.ok) return [];
     const data = await resp.json();
@@ -908,6 +2300,7 @@ async function fetchMastodonTagPosts(tag, limit = 4) {
           url: post.url || `https://mastodon.social/tags/${cleanTag}`,
           publishedAt: post.created_at || new Date().toISOString(),
           sourceType: 'SNS',
+          channel: 'MASTODON',
           platform: 'Mastodon',
           category: 'SNS',
           engagement,
@@ -925,8 +2318,8 @@ async function fetchHackerNewsLive(query, limit = 3, lang = 'en') {
   try {
     const url = `https://hn.algolia.com/api/v1/search_by_date?query=${encodeURIComponent(query)}&tags=story&hitsPerPage=${limit}`;
     const resp = await fetch(url, {
-      headers: { 'User-Agent': 'GlobalTopicPulse3D/1.1' },
-      signal: AbortSignal.timeout(4000),
+      headers: { 'User-Agent': 'GlobalTopicPulse3D/1.8' },
+      signal: AbortSignal.timeout(3400),
     });
     if (!resp.ok) return [];
     const data = await resp.json();
@@ -942,6 +2335,7 @@ async function fetchHackerNewsLive(query, limit = 3, lang = 'en') {
         url: h.url || `https://news.ycombinator.com/item?id=${h.objectID}`,
         publishedAt: h.created_at || new Date().toISOString(),
         sourceType: 'SNS',
+        channel: 'HN',
         platform: 'Hacker News',
         category: classifyTopicCategory(h.title, 'SNS'),
         engagement: (Number(h.points) || 0) + (Number(h.num_comments) || 0),
@@ -957,8 +2351,8 @@ async function fetchGlobalMastodonTrends() {
   }
   try {
     const resp = await fetch('https://mastodon.social/api/v1/trends/tags?limit=10', {
-      headers: { 'User-Agent': 'GlobalTopicPulse3D/1.1' },
-      signal: AbortSignal.timeout(4200),
+      headers: { 'User-Agent': 'GlobalTopicPulse3D/1.8' },
+      signal: AbortSignal.timeout(2800),
     });
     if (!resp.ok) return globalMastodonCache;
     const rawTags = await resp.json();
@@ -1197,14 +2591,7 @@ function normalizeSourceLangCode(rawCode = '', fallback = 'en') {
   return clean.split('-')[0].toUpperCase();
 }
 
-async function translateTextCached(text, targetLang = 'en', hintLang = 'auto') {
-  const input = String(text || '').trim();
-  const tl = targetLang === 'ko' ? 'ko' : 'en';
-  if (!input) {
-    return { translated: '', sourceLang: normalizeSourceLangCode(hintLang, tl), isTranslated: false };
-  }
-
-  // Fast-path when already clearly in target language (avoids unnecessary network round-trip)
+function isAlreadyTargetLang(input, tl, hintLang = 'auto') {
   if (tl === 'ko' && /[가-힣]/.test(input) && !/[ぁ-んァ-ヶ\u4e00-\u9fff]/.test(input)) {
     return { translated: input, sourceLang: 'KO', isTranslated: false };
   }
@@ -1215,6 +2602,37 @@ async function translateTextCached(text, targetLang = 'en', hintLang = 'auto') {
   ) {
     return { translated: input, sourceLang: 'EN', isTranslated: false };
   }
+  return null;
+}
+
+function storeTranslationCache(cacheKey, value) {
+  if (translationCache.size > 6000) {
+    const oldestKey = translationCache.keys().next().value;
+    if (oldestKey) translationCache.delete(oldestKey);
+  }
+  translationCache.set(cacheKey, { ts: Date.now(), value });
+}
+
+function buildTranslationValue(input, translatedRaw, detectedRaw, tl, hintLang = 'auto') {
+  const translated = String(translatedRaw || '').trim() || input;
+  const sourceLang = normalizeSourceLangCode(detectedRaw, hintLang === 'auto' ? tl : hintLang);
+  const isSameLang = sourceLang.toLowerCase() === tl;
+  const isTranslated =
+    !isSameLang &&
+    normalizeCompareText(translated) !== normalizeCompareText(input) &&
+    translated.length > 0;
+  return { translated, sourceLang, isTranslated };
+}
+
+async function translateTextCached(text, targetLang = 'en', hintLang = 'auto') {
+  const input = String(text || '').trim();
+  const tl = targetLang === 'ko' ? 'ko' : 'en';
+  if (!input) {
+    return { translated: '', sourceLang: normalizeSourceLangCode(hintLang, tl), isTranslated: false };
+  }
+
+  const fast = isAlreadyTargetLang(input, tl, hintLang);
+  if (fast) return fast;
 
   const cacheKey = `${tl}:${input}`;
   const cached = translationCache.get(cacheKey);
@@ -1222,6 +2640,40 @@ async function translateTextCached(text, targetLang = 'en', hintLang = 'auto') {
     return cached.value;
   }
 
+  // Primary: clients5 multi-q endpoint (avoids translate.googleapis.com 429 limits)
+  try {
+    const body = new URLSearchParams();
+    body.append('q', input);
+    const resp = await fetch(
+      `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=${encodeURIComponent(tl)}`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+          'User-Agent': 'GlobalTopicPulse3D/1.8',
+        },
+        body: body.toString(),
+        signal: AbortSignal.timeout(3400),
+      }
+    );
+    if (resp.ok) {
+      const data = await resp.json().catch(() => null);
+      if (Array.isArray(data) && data.length > 0) {
+        const first = data[0];
+        const translatedRaw = Array.isArray(first) ? first[0] : typeof first === 'string' ? first : '';
+        const detectedRaw = Array.isArray(first) && typeof first[1] === 'string' ? first[1] : hintLang;
+        if (translatedRaw) {
+          const value = buildTranslationValue(input, translatedRaw, detectedRaw, tl, hintLang);
+          storeTranslationCache(cacheKey, value);
+          return value;
+        }
+      }
+    }
+  } catch {
+    // Fallback to gtx below
+  }
+
+  // Fallback: translate.googleapis.com gtx endpoint
   try {
     const u = new URL('https://translate.googleapis.com/translate_a/single');
     u.searchParams.set('client', 'gtx');
@@ -1231,8 +2683,8 @@ async function translateTextCached(text, targetLang = 'en', hintLang = 'auto') {
     u.searchParams.set('q', input);
 
     const resp = await fetch(u, {
-      headers: { 'User-Agent': 'GlobalTopicPulse3D/1.5' },
-      signal: AbortSignal.timeout(3800),
+      headers: { 'User-Agent': 'GlobalTopicPulse3D/1.8' },
+      signal: AbortSignal.timeout(3400),
     });
     if (!resp.ok) {
       return {
@@ -1252,19 +2704,8 @@ async function translateTextCached(text, targetLang = 'en', hintLang = 'auto') {
         : input;
 
     const detectedRaw = typeof data?.[2] === 'string' ? data[2] : hintLang;
-    const sourceLang = normalizeSourceLangCode(detectedRaw, hintLang === 'auto' ? tl : hintLang);
-    const isSameLang = sourceLang.toLowerCase() === tl;
-    const isTranslated =
-      !isSameLang &&
-      normalizeCompareText(translated) !== normalizeCompareText(input) &&
-      translated.length > 0;
-
-    const value = { translated, sourceLang, isTranslated };
-    if (translationCache.size > 3000) {
-      const oldestKey = translationCache.keys().next().value;
-      if (oldestKey) translationCache.delete(oldestKey);
-    }
-    translationCache.set(cacheKey, { ts: Date.now(), value });
+    const value = buildTranslationValue(input, translated, detectedRaw, tl, hintLang);
+    storeTranslationCache(cacheKey, value);
     return value;
   } catch {
     return {
@@ -1275,7 +2716,135 @@ async function translateTextCached(text, targetLang = 'en', hintLang = 'auto') {
   }
 }
 
+async function translateBatchCached(entries, targetLang = 'en') {
+  const tl = targetLang === 'ko' ? 'ko' : 'en';
+  if (!Array.isArray(entries) || entries.length === 0) return [];
+
+  const results = new Array(entries.length);
+  const uncachedByText = new Map();
+
+  for (let i = 0; i < entries.length; i++) {
+    const rawText = String(entries[i]?.text || '').trim();
+    const hintLang = entries[i]?.hintLang || 'auto';
+    if (!rawText) {
+      results[i] = {
+        translated: '',
+        sourceLang: normalizeSourceLangCode(hintLang, tl),
+        isTranslated: false,
+      };
+      continue;
+    }
+
+    const fast = isAlreadyTargetLang(rawText, tl, hintLang);
+    if (fast) {
+      results[i] = fast;
+      continue;
+    }
+
+    const cacheKey = `${tl}:${rawText}`;
+    const cached = translationCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < TRANSLATION_CACHE_TTL_MS) {
+      results[i] = cached.value;
+      continue;
+    }
+
+    let bucket = uncachedByText.get(rawText);
+    if (!bucket) {
+      bucket = { text: rawText, hintLang, indices: [] };
+      uncachedByText.set(rawText, bucket);
+    }
+    bucket.indices.push(i);
+  }
+
+  const uniquePending = [...uncachedByText.values()];
+  if (uniquePending.length === 0) return results;
+
+  const CHUNK_SIZE = 24;
+  const chunks = [];
+  for (let i = 0; i < uniquePending.length; i += CHUNK_SIZE) {
+    chunks.push(uniquePending.slice(i, i + CHUNK_SIZE));
+  }
+
+  await mapWithConcurrency(chunks, 4, async (chunk) => {
+    let batchOk = false;
+    try {
+      const body = new URLSearchParams();
+      for (const item of chunk) {
+        body.append('q', item.text);
+      }
+      const resp = await fetch(
+        `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=${encodeURIComponent(tl)}`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+            'User-Agent': 'GlobalTopicPulse3D/1.8',
+          },
+          body: body.toString(),
+          signal: AbortSignal.timeout(4000),
+        }
+      );
+      if (resp.ok) {
+        const data = await resp.json().catch(() => null);
+        if (Array.isArray(data) && data.length === chunk.length) {
+          batchOk = true;
+          for (let j = 0; j < chunk.length; j++) {
+            const item = chunk[j];
+            const el = data[j];
+            const translatedRaw = Array.isArray(el) ? el[0] : typeof el === 'string' ? el : item.text;
+            const detectedRaw =
+              Array.isArray(el) && typeof el[1] === 'string' ? el[1] : item.hintLang;
+            const value = buildTranslationValue(
+              item.text,
+              translatedRaw,
+              detectedRaw,
+              tl,
+              item.hintLang
+            );
+            storeTranslationCache(`${tl}:${item.text}`, value);
+            for (const idx of item.indices) {
+              results[idx] = value;
+            }
+          }
+        }
+      }
+    } catch {
+      batchOk = false;
+    }
+
+    if (!batchOk) {
+      await mapWithConcurrency(chunk, 4, async (item) => {
+        const value = await translateTextCached(item.text, tl, item.hintLang);
+        for (const idx of item.indices) {
+          results[idx] = value;
+        }
+      });
+    }
+  });
+
+  // Safety guard so no slot is ever undefined
+  for (let i = 0; i < entries.length; i++) {
+    if (!results[i]) {
+      const txt = String(entries[i]?.text || '').trim();
+      results[i] = {
+        translated: txt,
+        sourceLang: normalizeSourceLangCode(entries[i]?.hintLang || 'auto', tl),
+        isTranslated: false,
+      };
+    }
+  }
+
+  return results;
+}
+
 function localizePlatform(item, lang = 'en') {
+  if (item.channel === 'WIKI') {
+    const t = item.traffic ? ` (${item.traffic})` : '';
+    return lang === 'ko' ? `위키 급상승${t}` : `Wiki Surge${t}`;
+  }
+  if (item.channel === 'BLUESKY' || item.platform === 'Bluesky') {
+    return 'Bluesky';
+  }
   if (item.sourceType === 'TREND') {
     const t = item.traffic || (lang === 'ko' ? '급상승' : 'Surging');
     return lang === 'ko' ? `급상승 (${t})` : `Trending (${t})`;
@@ -1285,6 +2854,23 @@ function localizePlatform(item, lang = 'en') {
     return lang === 'ko' ? 'SNS 화제' : 'Social Buzz';
   }
   return lang === 'ko' ? '실시간 뉴스' : 'Live News';
+}
+
+function interleaveUniqueItems(listA = [], listB = [], maxLen = 12) {
+  const out = [];
+  const seen = new Set();
+  const max = Math.max(listA.length, listB.length);
+  for (let i = 0; i < max; i++) {
+    for (const item of [listA[i], listB[i]]) {
+      if (!item) continue;
+      const key = normalizeCompareText(item.keyword || item.originalTitle || item.title).slice(0, 32);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      out.push(item);
+      if (out.length >= maxLen) return out;
+    }
+  }
+  return out;
 }
 
 function buildRankedTop10Raw(trends, primaryNews, snsCombined) {
@@ -1323,46 +2909,8 @@ function buildRankedTop10Raw(trends, primaryNews, snsCombined) {
   return ranked;
 }
 
-async function collectRawTopicsForHub(meta, place) {
-  const cached = rawHubTopicCache.get(meta.id);
-  if (cached && Date.now() - cached.ts < RAW_TOPIC_CACHE_TTL_MS) {
-    return cached.data;
-  }
-
-  const edition = getLocalNewsEdition(meta.countryCode);
-  const localQuery = meta.nativeQuery || meta.newsQueryEn || place.name;
-  const searchNewsUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(localQuery)}&hl=${encodeURIComponent(edition.hl)}&gl=${encodeURIComponent(edition.gl)}&ceid=${encodeURIComponent(edition.ceid)}`;
-  const nationalTopUrl = `https://news.google.com/rss?hl=${encodeURIComponent(edition.hl)}&gl=${encodeURIComponent(edition.gl)}&ceid=${encodeURIComponent(edition.ceid)}`;
-
-  const [initialNews, trends, mastoPosts, hnPosts] = await Promise.all([
-    fetchGoogleNewsRss(meta.isCountryLevel ? nationalTopUrl : searchNewsUrl, 12, 'NEWS', 'en'),
-    fetchCountryTrends(meta.countryCode),
-    fetchMastodonTagPosts(meta.snsTags?.[0] || place.name, 5),
-    fetchHackerNewsLive(meta.hnQuery || place.name, 4, 'en'),
-  ]);
-
-  let primaryNews = initialNews;
-  if (meta.isCountryLevel && primaryNews.length === 0) {
-    primaryNews = await fetchGoogleNewsRss(searchNewsUrl, 12, 'NEWS', 'en');
-  } else if (!meta.isCountryLevel && meta.region === 'CUSTOM' && primaryNews.length < 3) {
-    const nationalFallback = await fetchGoogleNewsRss(nationalTopUrl, 10, 'NEWS', 'en');
-    const seen = new Set(primaryNews.map((n) => normalizeCompareText(n.title)));
-    for (const item of nationalFallback) {
-      const k = normalizeCompareText(item.title);
-      if (k && !seen.has(k)) {
-        seen.add(k);
-        primaryNews.push(item);
-      }
-      if (primaryNews.length >= 12) break;
-    }
-  }
-
-  const snsCombined = [...mastoPosts, ...hnPosts].sort(
-    (a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt)
-  );
-
+function computeRawHubBundle(meta, place, edition, primaryNews, trends, snsCombined, hasExtra) {
   const rankedRaw = buildRankedTop10Raw(trends, primaryNews, snsCombined);
-
   const keywords = extractKeywords(
     [...trends, ...primaryNews, ...snsCombined],
     [place.name, meta.countryLabelEn, meta.countryLabelKo, ...(meta.snsTags || [])]
@@ -1393,7 +2941,7 @@ async function collectRawTopicsForHub(meta, place) {
     Object.entries(catTally).sort((a, b) => b[1] - a[1])[0]?.[0] ||
     'BREAKING';
 
-  const data = {
+  return {
     edition,
     primaryNews,
     trends,
@@ -1402,25 +2950,264 @@ async function collectRawTopicsForHub(meta, place) {
     keywords,
     buzzScore,
     dominantCategory,
+    hasExtra,
   };
+}
+
+const MULTI_HUB_COUNTRIES = new Set(['US']);
+
+function filterRelevantBluesky(bskyGlobal, meta, place, existingCount) {
+  if (!Array.isArray(bskyGlobal) || bskyGlobal.length === 0) return [];
+  const needles = [place.name, meta.nameEn, meta.countryLabelEn, ...(meta.snsTags || [])]
+    .map((s) => String(s || '').trim().toLowerCase())
+    .filter((s) => s.length >= 3);
+
+  const matched = bskyGlobal.filter((item) => {
+    const hay = `${item.keyword || ''} ${item.originalTitle || ''}`.toLowerCase();
+    return needles.some((n) => hay.includes(n));
+  });
+  if (matched.length > 0) return matched.slice(0, 3);
+  if (existingCount < 3) return bskyGlobal.slice(0, 2);
+  return [];
+}
+
+async function collectRawTopicsForHub(meta, place, includeExtra = false) {
+  const cached = rawHubTopicCache.get(meta.id);
+  if (cached && Date.now() - cached.ts < RAW_TOPIC_CACHE_TTL_MS) {
+    if (!includeExtra || cached.data.hasExtra) {
+      return cached.data;
+    }
+    const edition = cached.data.edition;
+    const localQuery = meta.nativeQuery || meta.newsQueryEn || place.name;
+    const searchNewsUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(localQuery)}&hl=${encodeURIComponent(edition.hl)}&gl=${encodeURIComponent(edition.gl)}&ceid=${encodeURIComponent(edition.ceid)}`;
+
+    const [localNews, wikiItems, mastoPosts, hnPosts, bskyGlobal] = await Promise.all([
+      fetchGoogleNewsRss(searchNewsUrl, 8, 'NEWS', 'en'),
+      fetchWikimediaCountryTop(meta.countryCode, 6),
+      fetchMastodonTagPosts(meta.snsTags?.[0] || place.name, 5),
+      fetchHackerNewsLive(meta.hnQuery || place.name, 4, 'en'),
+      fetchBlueskyTrendingTopics(8),
+    ]);
+
+    const mergedNews = interleaveUniqueItems(
+      meta.isCountryLevel ? cached.data.primaryNews : localNews,
+      meta.isCountryLevel ? localNews : cached.data.primaryNews,
+      12
+    );
+    const surgeCombined = interleaveUniqueItems(cached.data.trends, wikiItems, 12);
+    const bskyMatched = filterRelevantBluesky(
+      bskyGlobal,
+      meta,
+      place,
+      mastoPosts.length + hnPosts.length
+    );
+    const snsCombined = [...mastoPosts, ...hnPosts, ...bskyMatched].sort(
+      (a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt)
+    );
+    const upgraded = computeRawHubBundle(
+      meta,
+      place,
+      edition,
+      mergedNews,
+      surgeCombined,
+      snsCombined,
+      true
+    );
+    rawHubTopicCache.set(meta.id, { ts: Date.now(), data: upgraded });
+    return upgraded;
+  }
+
+  const edition = getLocalNewsEdition(meta.countryCode);
+  const localQuery = meta.nativeQuery || meta.newsQueryEn || place.name;
+  const searchNewsUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(localQuery)}&hl=${encodeURIComponent(edition.hl)}&gl=${encodeURIComponent(edition.gl)}&ceid=${encodeURIComponent(edition.ceid)}`;
+  const nationalTopUrl = `https://news.google.com/rss?hl=${encodeURIComponent(edition.hl)}&gl=${encodeURIComponent(edition.gl)}&ceid=${encodeURIComponent(edition.ceid)}`;
+  const useNationalPrimary =
+    meta.isCountryLevel || (!MULTI_HUB_COUNTRIES.has(meta.countryCode) && !edition.forceSearchQuery);
+
+  let primaryNews = [];
+  let surgeCombined = [];
+  let snsCombined = [];
+
+  if (includeExtra) {
+    const [nationalNews, localNews, trends, wikiItems, mastoPosts, hnPosts, bskyGlobal] =
+      await Promise.all([
+        edition.forceSearchQuery ? Promise.resolve([]) : fetchGoogleNewsRss(nationalTopUrl, 8, 'NEWS', 'en'),
+        fetchGoogleNewsRss(searchNewsUrl, 8, 'NEWS', 'en'),
+        fetchCountryTrends(meta.countryCode),
+        fetchWikimediaCountryTop(meta.countryCode, 6),
+        fetchMastodonTagPosts(meta.snsTags?.[0] || place.name, 5),
+        fetchHackerNewsLive(meta.hnQuery || place.name, 4, 'en'),
+        fetchBlueskyTrendingTopics(8),
+      ]);
+    primaryNews = interleaveUniqueItems(
+      meta.isCountryLevel ? nationalNews : localNews,
+      meta.isCountryLevel ? localNews : nationalNews,
+      12
+    );
+    surgeCombined = interleaveUniqueItems(trends, wikiItems, 12);
+    const bskyMatched = filterRelevantBluesky(
+      bskyGlobal,
+      meta,
+      place,
+      mastoPosts.length + hnPosts.length
+    );
+    snsCombined = [...mastoPosts, ...hnPosts, ...bskyMatched].sort(
+      (a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt)
+    );
+  } else {
+    const [initialNews, trends] = await Promise.all([
+      fetchGoogleNewsRss(useNationalPrimary ? nationalTopUrl : searchNewsUrl, 8, 'NEWS', 'en'),
+      fetchCountryTrends(meta.countryCode),
+    ]);
+    primaryNews = initialNews;
+    if (primaryNews.length === 0 && trends.length === 0) {
+      primaryNews = await fetchGoogleNewsRss(
+        useNationalPrimary ? searchNewsUrl : nationalTopUrl,
+        8,
+        'NEWS',
+        'en'
+      );
+    }
+    surgeCombined = trends;
+  }
+
+  const data = computeRawHubBundle(
+    meta,
+    place,
+    edition,
+    primaryNews,
+    surgeCombined,
+    snsCombined,
+    includeExtra
+  );
   rawHubTopicCache.set(meta.id, { ts: Date.now(), data });
   return data;
 }
 
-async function formatRankedTopicItem(item, rank, lang, langHint, hubId) {
+function makeFallbackFirstRaw(meta, place, lang, dominantCategory) {
+  return {
+    id: `${meta.id}-fallback-1`,
+    title: lang === 'ko' ? `${place.name} 실시간 트렌드` : `Live updates in ${place.name}`,
+    originalTitle: `${place.name} live updates`,
+    publisher: 'PULSE 3D',
+    url: place.mapUri || 'https://github.com/MinaryHub/global-topic-pulse-3d',
+    publishedAt: new Date().toISOString(),
+    sourceType: 'NEWS',
+    channel: 'NEWS',
+    platform: 'Live News',
+    category: dominantCategory,
+  };
+}
+
+function applyTranslationToItem(item, rank, tr, lang, hubId) {
   const originalTitle = String(item.originalTitle || item.title || '').trim();
-  const tr = await translateTextCached(originalTitle, lang, langHint);
   const rawId = String(item.id || `rank-${rank}`);
   return {
     ...item,
     id: rawId.startsWith(`${hubId}::`) ? rawId : `${hubId}::${rawId}`,
     rank,
-    title: tr.translated,
+    title: tr.translated || originalTitle,
     originalTitle,
-    translatedTitle: tr.translated,
+    translatedTitle: tr.translated || originalTitle,
     sourceLang: tr.sourceLang,
     isTranslated: tr.isTranslated,
     platform: localizePlatform(item, lang),
+  };
+}
+
+function assembleHubTopicBundle({
+  meta,
+  raw,
+  lang,
+  firstRaw,
+  origShort,
+  shortTr,
+  fullTr,
+  topTopics,
+  deep,
+  newsTranslated,
+  trendsTranslated,
+  snsTranslated,
+}) {
+  const { edition, primaryNews, trends, snsCombined, keywords, buzzScore, dominantCategory } = raw;
+  const scopedFirstId = String(firstRaw.id || 'rank-1').startsWith(`${meta.id}::`)
+    ? String(firstRaw.id)
+    : `${meta.id}::${firstRaw.id || 'rank-1'}`;
+
+  const topTopic = {
+    rank: 1,
+    id: scopedFirstId,
+    originalLabel: origShort,
+    translatedLabel: makeShortTrendLabel(shortTr.translated || origShort, [], ''),
+    originalTitle: firstRaw.originalTitle,
+    translatedTitle: fullTr.translated || firstRaw.originalTitle,
+    sourceLang: normalizeSourceLangCode(
+      fullTr.sourceLang || shortTr.sourceLang,
+      edition.langHint
+    ),
+    isTranslated: Boolean(shortTr.isTranslated || fullTr.isTranslated),
+    traffic: firstRaw.traffic || undefined,
+    channel: firstRaw.channel || firstRaw.sourceType,
+    category: firstRaw.category || dominantCategory,
+    sourceType: firstRaw.sourceType,
+    platform: localizePlatform(firstRaw, lang),
+    publisher: firstRaw.publisher,
+    url: firstRaw.url,
+    publishedAt: firstRaw.publishedAt,
+  };
+
+  const normalizedTopTopics =
+    topTopics.length > 0
+      ? [
+          {
+            ...topTopics[0],
+            id: scopedFirstId,
+            rank: 1,
+            title: topTopic.translatedTitle,
+            originalTitle: topTopic.originalTitle,
+            translatedTitle: topTopic.translatedTitle,
+            sourceLang: topTopic.sourceLang,
+            isTranslated: topTopic.isTranslated,
+            platform: topTopic.platform,
+          },
+          ...topTopics.slice(1),
+        ]
+      : [
+          {
+            ...firstRaw,
+            id: scopedFirstId,
+            rank: 1,
+            title: topTopic.translatedTitle,
+            originalTitle: topTopic.originalTitle,
+            translatedTitle: topTopic.translatedTitle,
+            sourceLang: topTopic.sourceLang,
+            isTranslated: topTopic.isTranslated,
+            platform: topTopic.platform,
+          },
+        ];
+
+  return {
+    buzzScore,
+    dominantCategory: topTopic.category || dominantCategory,
+    leadHeadline: topTopic.translatedTitle,
+    topTrendTitle: topTopic.translatedLabel,
+    topTopic,
+    topTopics: normalizedTopTopics,
+    keywords,
+    counts: {
+      news: primaryNews.length,
+      sns: snsCombined.length,
+      trends: trends.length,
+      total: primaryNews.length + snsCombined.length + trends.length,
+    },
+    previewTopics: normalizedTopTopics.slice(0, 3),
+    ...(deep
+      ? {
+          news: newsTranslated || normalizedTopTopics.filter((t) => t.sourceType === 'NEWS'),
+          trends: trendsTranslated || normalizedTopTopics.filter((t) => t.sourceType === 'TREND'),
+          sns: snsTranslated || normalizedTopTopics.filter((t) => t.sourceType === 'SNS'),
+        }
+      : {}),
   };
 }
 
@@ -1431,98 +3218,69 @@ async function collectTopicsForHub(meta, place, lang = 'en', deep = false) {
     return cached.data;
   }
 
-  const raw = await collectRawTopicsForHub(meta, place);
-  const { edition, primaryNews, trends, snsCombined, rankedRaw, keywords, buzzScore, dominantCategory } = raw;
-
-  const firstRaw = rankedRaw[0] || {
-    id: `${meta.id}-fallback-1`,
-    title: lang === 'ko' ? `${place.name} 실시간 트렌드` : `Live updates in ${place.name}`,
-    originalTitle: `${place.name} live updates`,
-    publisher: 'PULSE 3D',
-    url: place.mapUri || 'https://github.com/MinaryHub/global-topic-pulse-3d',
-    publishedAt: new Date().toISOString(),
-    sourceType: 'NEWS',
-    platform: 'Live News',
-    category: dominantCategory,
-  };
-
+  const raw = await collectRawTopicsForHub(meta, place, deep);
+  const { edition, primaryNews, trends, snsCombined, rankedRaw, keywords, dominantCategory } = raw;
+  const firstRaw = rankedRaw[0] || makeFallbackFirstRaw(meta, place, lang, dominantCategory);
   const origShort = makeShortTrendLabel(firstRaw.originalTitle, keywords, firstRaw.keyword || '');
-  const [shortTr, fullTr] = await Promise.all([
-    translateTextCached(origShort, lang, edition.langHint),
-    origShort === firstRaw.originalTitle
-      ? translateTextCached(origShort, lang, edition.langHint)
-      : translateTextCached(firstRaw.originalTitle, lang, edition.langHint),
-  ]);
 
-  const scopedFirstId = String(firstRaw.id || 'rank-1').startsWith(`${meta.id}::`)
-    ? String(firstRaw.id)
-    : `${meta.id}::${firstRaw.id || 'rank-1'}`;
+  const topSlice = rankedRaw.length > 0 ? rankedRaw.slice(0, deep ? 10 : 3) : [firstRaw];
+  const newsSlice = deep ? primaryNews.slice(0, 10) : [];
+  const trendsSlice = deep ? trends.slice(0, 10) : [];
+  const snsSlice = deep ? snsCombined.slice(0, 10) : [];
 
-  const topTopic = {
-    rank: 1,
-    id: scopedFirstId,
-    originalLabel: origShort,
-    translatedLabel: makeShortTrendLabel(shortTr.translated, [], ''),
-    originalTitle: firstRaw.originalTitle,
-    translatedTitle: fullTr.translated,
-    sourceLang: normalizeSourceLangCode(
-      fullTr.sourceLang || shortTr.sourceLang,
-      edition.langHint
-    ),
-    isTranslated: Boolean(shortTr.isTranslated || fullTr.isTranslated),
-    category: firstRaw.category || dominantCategory,
-    sourceType: firstRaw.sourceType,
-    platform: localizePlatform(firstRaw, lang),
-    publisher: firstRaw.publisher,
-    url: firstRaw.url,
-    publishedAt: firstRaw.publishedAt,
+  const batchEntries = [];
+  const addEntry = (text, hintLang = edition.langHint) => {
+    const idx = batchEntries.length;
+    batchEntries.push({ text: String(text || '').trim(), hintLang });
+    return idx;
   };
 
-  const firstItem = {
-    ...firstRaw,
-    id: scopedFirstId,
-    rank: 1,
-    title: topTopic.translatedTitle,
-    originalTitle: topTopic.originalTitle,
-    translatedTitle: topTopic.translatedTitle,
-    sourceLang: topTopic.sourceLang,
-    isTranslated: topTopic.isTranslated,
-    platform: topTopic.platform,
-  };
+  const shortIdx = addEntry(origShort);
+  const topIndices = topSlice.map((it) => addEntry(it.originalTitle || it.title));
+  const newsIndices = newsSlice.map((it) => addEntry(it.originalTitle || it.title));
+  const trendsIndices = trendsSlice.map((it) =>
+    addEntry(it.originalTitle || it.title, it.channel === 'WIKI' ? 'auto' : edition.langHint)
+  );
+  const snsIndices = snsSlice.map((it) =>
+    addEntry(it.originalTitle || it.title, it.channel === 'BLUESKY' || it.channel === 'HN' ? 'en' : 'auto')
+  );
 
-  let topTopics = [firstItem];
-  if (deep && rankedRaw.length > 1) {
-    const restTranslated = await mapWithConcurrency(
-      rankedRaw.slice(1, 10),
-      6,
-      (item, i) => formatRankedTopicItem(item, i + 2, lang, edition.langHint, meta.id)
-    );
-    topTopics = [firstItem, ...restTranslated];
-  }
+  const translated = await translateBatchCached(batchEntries, lang);
+  const shortTr = translated[shortIdx];
+  const fullTr = translated[topIndices[0]];
+  const topTopics = topSlice.map((it, i) =>
+    applyTranslationToItem(it, i + 1, translated[topIndices[i]], lang, meta.id)
+  );
+  const newsTranslated = deep
+    ? newsSlice.map((it, i) =>
+        applyTranslationToItem(it, i + 1, translated[newsIndices[i]], lang, meta.id)
+      )
+    : undefined;
+  const trendsTranslated = deep
+    ? trendsSlice.map((it, i) =>
+        applyTranslationToItem(it, i + 1, translated[trendsIndices[i]], lang, meta.id)
+      )
+    : undefined;
+  const snsTranslated = deep
+    ? snsSlice.map((it, i) =>
+        applyTranslationToItem(it, i + 1, translated[snsIndices[i]], lang, meta.id)
+      )
+    : undefined;
 
-  const result = {
-    buzzScore,
-    dominantCategory: topTopic.category || dominantCategory,
-    leadHeadline: topTopic.translatedTitle,
-    topTrendTitle: topTopic.translatedLabel,
-    topTopic,
+  const result = assembleHubTopicBundle({
+    meta,
+    raw,
+    lang,
+    firstRaw,
+    origShort,
+    shortTr,
+    fullTr,
     topTopics,
-    keywords,
-    counts: {
-      news: primaryNews.length,
-      sns: snsCombined.length,
-      trends: trends.length,
-      total: primaryNews.length + snsCombined.length + trends.length,
-    },
-    previewTopics: topTopics.slice(0, 5),
-    ...(deep
-      ? {
-          news: topTopics.filter((t) => t.sourceType === 'NEWS'),
-          sns: topTopics.filter((t) => t.sourceType === 'SNS'),
-          trends: topTopics.filter((t) => t.sourceType === 'TREND'),
-        }
-      : {}),
-  };
+    deep,
+    newsTranslated,
+    trendsTranslated,
+    snsTranslated,
+  });
 
   hubTopicCache.set(cacheKey, { ts: Date.now(), data: result });
   return result;
@@ -1540,8 +3298,8 @@ function buildResonanceArcs(hubs) {
       const highBuzzSameCategory =
         !shared &&
         a.dominantCategory === b.dominantCategory &&
-        a.buzzScore >= 80 &&
-        b.buzzScore >= 80 &&
+        a.buzzScore >= 82 &&
+        b.buzzScore >= 82 &&
         a.region !== b.region;
 
       if (shared || highBuzzSameCategory) {
@@ -1560,10 +3318,290 @@ function buildResonanceArcs(hubs) {
           category: a.dominantCategory,
         });
       }
-      if (arcs.length >= 14) return arcs;
+      if (arcs.length >= 24) return arcs;
     }
   }
   return arcs;
+}
+
+const SUMMARY_EXTRA_STOPWORDS = new Set([
+  'video', 'watch', 'times', 'post', 'daily', 'press', 'media', 'world', 'global',
+  'state', 'national', 'international', 'official', 'latest', 'people', 'million',
+  'billion', 'percent', 'month', 'week', 'days', 'hours', 'night', 'morning',
+  'january', 'february', 'march', 'april', 'may', 'june', 'july', 'august',
+  'september', 'october', 'november', 'december',
+  'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
+  'against', 'under', 'between', 'through', 'during', 'without', 'within', 'around', 'across',
+  'good', 'great', 'best', 'major', 'early', 'late', 'next', 'last', 'many', 'other',
+  'every', 'still', 'just', 'also', 'back', 'down', 'says', 'said', 'told', 'calls', 'called',
+  '2025', '2026', '2027', 'http', 'https', 'www', 'com', 'org', 'net',
+  '속보', '단독', '종합', '포토', '영상', '뉴스', '오늘', '내일', '어제', '시간',
+  '한국', '미국', '일본', '중국', '영국', '프랑스', '독일', '세계', '글로벌', '대한',
+  '미국의', '한국의', '중국의', '일본의', '영국의', '있습니다', '했습니다', '됩니다', '밝혔다', '전했다',
+  '있다', '했다', '한다', '위해', '통해', '에서', '으로', '까지', '부터', '대해',
+  '하는', '되는', '있는', '없는', '것으로', '가운데', '관련', '예정', '오전', '오후',
+  '좋은', '새로운', '많은', '크게', '함께', '최근', '지난', '다음', '이상', '이하',
+  '통한', '따른', '위한', '공격에', '맞서',
+  '가장', '모든', '다른', '다시', '현재', '올해', '내년', '지속', '공개', '발표',
+]);
+
+const SUMMARY_CAT_LABELS = {
+  en: {
+    BREAKING: 'Breaking',
+    ECONOMY: 'Markets',
+    TECH: 'Tech & AI',
+    SNS: 'Social',
+    CULTURE: 'Culture',
+  },
+  ko: {
+    BREAKING: '속보',
+    ECONOMY: '경제',
+    TECH: '테크·AI',
+    SNS: 'SNS',
+    CULTURE: '문화',
+  },
+};
+
+function buildGlobalPulseSummary(hubs, globalSnsTags = [], blueskyItems = [], lang = 'en') {
+  const uniqueCountries = new Set(hubs.map((h) => h.countryCode).filter(Boolean));
+  const totalCountries = uniqueCountries.size;
+  const totalHubs = hubs.length;
+  const totalSignals = hubs.reduce((sum, h) => sum + (h.counts?.total || 0), 0);
+  const totalNewsCount = hubs.reduce((sum, h) => sum + (h.counts?.news || 0), 0);
+  const totalTrendsCount = hubs.reduce((sum, h) => sum + (h.counts?.trends || 0), 0);
+  const avgBuzzScore =
+    totalHubs > 0
+      ? Math.round(hubs.reduce((sum, h) => sum + (h.buzzScore || 0), 0) / totalHubs)
+      : 0;
+
+  const allCats = ['BREAKING', 'ECONOMY', 'TECH', 'SNS', 'CULTURE'];
+  const catCounts = new Map(allCats.map((c) => [c, 0]));
+  for (const h of hubs) {
+    const c = catCounts.has(h.dominantCategory) ? h.dominantCategory : 'BREAKING';
+    catCounts.set(c, (catCounts.get(c) || 0) + 1);
+  }
+  const categoryBreakdown = allCats
+    .map((category) => {
+      const count = catCounts.get(category) || 0;
+      const sharePct = totalHubs > 0 ? Math.round((count / totalHubs) * 100) : 0;
+      return { category, count, sharePct };
+    })
+    .sort((a, b) => b.count - a.count);
+
+  const geoIgnore = new Set([...STOPWORDS, ...SUMMARY_EXTRA_STOPWORDS]);
+  for (const h of hubs) {
+    for (const part of [h.name, h.countryName, h.countryCode]) {
+      for (const tok of String(part || '').toLowerCase().split(/[\s,.-]+/)) {
+        if (tok.length >= 2) geoIgnore.add(tok);
+      }
+    }
+  }
+
+  const themeMap = new Map();
+  for (const h of hubs) {
+    const previewJoined = (h.previewTopics || [])
+      .slice(0, 3)
+      .map((p) => p.translatedTitle || p.title || '')
+      .join(' ');
+    const text = `${h.topTopic?.translatedLabel || ''} ${previewJoined} ${(h.keywords || []).slice(0, 4).join(' ')}`;
+    const rawTokens = text.match(/[가-힣]{2,12}|[A-Za-z][A-Za-z0-9'-]{2,17}/g) || [];
+    const seenInHub = new Set();
+    for (const rawTok of rawTokens) {
+      const cleaned = rawTok.replace(/^['-]+|['-]+$/g, '');
+      const key = cleaned.toLowerCase();
+      if (!cleaned || key.length < (/[가-힣]/.test(cleaned) ? 2 : 3)) continue;
+      if (/^\d+$/.test(key) || geoIgnore.has(key) || seenInHub.has(key)) continue;
+      seenInHub.add(key);
+
+      let entry = themeMap.get(key);
+      if (!entry) {
+        entry = {
+          keyword: cleaned,
+          countries: new Set(),
+          hubIds: [],
+          buzzWeight: 0,
+          catTally: new Map(),
+        };
+        themeMap.set(key, entry);
+      }
+      entry.countries.add(h.countryCode);
+      entry.hubIds.push(h.id);
+      entry.buzzWeight += h.buzzScore || 50;
+      entry.catTally.set(
+        h.dominantCategory,
+        (entry.catTally.get(h.dominantCategory) || 0) + 1
+      );
+      if (/^[A-Z]/.test(cleaned) && !/^[A-Z]/.test(entry.keyword)) {
+        entry.keyword = cleaned;
+      }
+    }
+  }
+
+  const multiCountryThemes = [...themeMap.values()]
+    .filter((t) => t.countries.size >= 2)
+    .sort((a, b) => b.countries.size * 100 + b.buzzWeight - (a.countries.size * 100 + a.buzzWeight))
+    .slice(0, 8)
+    .map((t) => {
+      const topCat =
+        [...t.catTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || 'BREAKING';
+      return {
+        keyword: t.keyword,
+        countryCount: t.countries.size,
+        countryCodes: [...t.countries],
+        hubIds: t.hubIds,
+        leadHubId: t.hubIds[0],
+        category: topCat,
+      };
+    });
+
+  const topThemes = [...multiCountryThemes];
+  if (topThemes.length < 4) {
+    const usedKeys = new Set(topThemes.map((t) => t.keyword.toLowerCase()));
+    const singleCandidates = [...themeMap.values()]
+      .filter((t) => !usedKeys.has(t.keyword.toLowerCase()))
+      .sort((a, b) => b.buzzWeight - a.buzzWeight);
+    for (const t of singleCandidates) {
+      usedKeys.add(t.keyword.toLowerCase());
+      const topCat =
+        [...t.catTally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || 'BREAKING';
+      topThemes.push({
+        keyword: t.keyword,
+        countryCount: t.countries.size,
+        countryCodes: [...t.countries],
+        hubIds: t.hubIds,
+        leadHubId: t.hubIds[0],
+        category: topCat,
+      });
+      if (topThemes.length >= 8) break;
+    }
+  }
+
+  const macroRegions = ['APAC', 'EUR', 'AMER_N', 'AMER_S', 'MEA'];
+  const regionalLeaders = macroRegions
+    .map((region) => {
+      const inRegion = hubs.filter((h) => h.region === region);
+      if (inRegion.length === 0) return null;
+      const lead = inRegion[0];
+      return {
+        region,
+        hubCount: inRegion.length,
+        hubId: lead.id,
+        hubName: lead.name,
+        countryCode: lead.countryCode,
+        countryName: lead.countryName,
+        category: lead.dominantCategory,
+        headline: lead.topTopic?.translatedLabel || lead.topTrendTitle || lead.leadHeadline,
+        buzzScore: lead.buzzScore,
+      };
+    })
+    .filter(Boolean);
+
+  const isKo = lang === 'ko';
+  const sourceBreakdown = [
+    {
+      id: 'GOOGLE_NEWS',
+      label: isKo ? '국가·도시 헤드라인 뉴스' : 'National & Local News',
+      count: totalNewsCount,
+      unit: isKo ? '건' : 'items',
+      color: '#2B95FF',
+    },
+    {
+      id: 'GOOGLE_TRENDS',
+      label: isKo ? '구글 급상승 검색어' : 'Google Search Surge',
+      count: totalTrendsCount,
+      unit: isKo ? '건' : 'surges',
+      color: '#FF5A36',
+    },
+    {
+      id: 'WIKIMEDIA',
+      label: isKo ? '위키미디어 국가별 조회 급증' : 'Wikipedia Readership',
+      count: Math.max(totalCountries, 60),
+      unit: isKo ? '개국 연동' : 'countries',
+      color: '#19B885',
+    },
+    {
+      id: 'BLUESKY',
+      label: isKo ? '블루스카이 실시간 이슈' : 'Bluesky Social Pulse',
+      count: Array.isArray(blueskyItems) ? blueskyItems.length : 0,
+      unit: isKo ? '토픽' : 'topics',
+      color: '#EB4770',
+    },
+    {
+      id: 'MASTODON',
+      label: isKo ? '마스토돈 글로벌 해시태그' : 'Mastodon Hashtags',
+      count: Array.isArray(globalSnsTags) ? globalSnsTags.length : 0,
+      unit: isKo ? '태그' : 'tags',
+      color: '#E5A91A',
+    },
+    {
+      id: 'HACKER_NEWS',
+      label: isKo ? '해커뉴스 글로벌 커뮤니티' : 'Hacker News Tech',
+      count: totalHubs,
+      unit: isKo ? '거점 연동' : 'hubs',
+      color: '#F27A24',
+    },
+  ];
+
+  const socialPulse = [
+    ...(Array.isArray(blueskyItems) ? blueskyItems.slice(0, 4) : []).map((b) => ({
+      label: b.translatedLabel || b.keyword || b.title,
+      platform: 'Bluesky',
+      url: b.url,
+      meta: 'Live',
+    })),
+    ...(Array.isArray(globalSnsTags) ? globalSnsTags.slice(0, 3) : []).map((t) => ({
+      label: `#${t.name}`,
+      platform: 'Mastodon',
+      url: t.url || `https://mastodon.social/tags/${encodeURIComponent(t.name)}`,
+      meta: t.uses ? `${t.uses}` : undefined,
+    })),
+  ].slice(0, 6);
+
+  const catLabels = SUMMARY_CAT_LABELS[lang] || SUMMARY_CAT_LABELS.en;
+  const topCat1 = categoryBreakdown[0];
+  const topCat2 = categoryBreakdown[1];
+  const themeNames = topThemes.slice(0, 3).map((t) => t.keyword);
+  const topCities = hubs.slice(0, 3).map((h) => h.name);
+
+  let digest;
+  if (lang === 'ko') {
+    const catPhrase =
+      topCat2 && topCat2.count > 0
+        ? `${catLabels[topCat1.category]}(${topCat1.sharePct}%)·${catLabels[topCat2.category]}(${topCat2.sharePct}%)`
+        : `${catLabels[topCat1?.category || 'BREAKING']}(${topCat1?.sharePct || 0}%)`;
+    const themePhrase =
+      themeNames.length > 0
+        ? `${themeNames.map((w) => `‘${w}’`).join(', ')} 키워드가 여러 국가에서 동시 부상하고 있습니다.`
+        : '각 권역별 속보와 급상승 이슈가 실시간으로 집계되고 있습니다.';
+    const cityPhrase =
+      topCities.length > 0 ? `현재 ${topCities.join('·')}의 트래픽 지수가 가장 높습니다.` : '';
+    digest = `전 세계 ${totalCountries}개국에서 ${catPhrase} 이슈가 주도하며 ${themePhrase} ${cityPhrase}`.trim();
+  } else {
+    const catPhrase =
+      topCat2 && topCat2.count > 0
+        ? `${catLabels[topCat1.category]} (${topCat1.sharePct}%) and ${catLabels[topCat2.category]} (${topCat2.sharePct}%)`
+        : `${catLabels[topCat1?.category || 'BREAKING']} (${topCat1?.sharePct || 0}%)`;
+    const themePhrase =
+      themeNames.length > 0
+        ? `Cross-border attention converges around ${themeNames.join(', ')}.`
+        : 'Live headlines and surging searches are active across all regions.';
+    const cityPhrase =
+      topCities.length > 0 ? `Peak velocity in ${topCities.join(', ')}.` : '';
+    digest = `Across ${totalCountries} countries, ${catPhrase} lead global momentum. ${themePhrase} ${cityPhrase}`.trim();
+  }
+
+  return {
+    totalCountries,
+    totalHubs,
+    totalSignals,
+    avgBuzzScore,
+    categoryBreakdown,
+    topThemes,
+    regionalLeaders,
+    sourceBreakdown,
+    socialPulse,
+    digest,
+  };
 }
 
 async function mapWithConcurrency(items, limit, worker) {
@@ -1577,6 +3615,119 @@ async function mapWithConcurrency(items, limit, worker) {
   }
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => next()));
   return results;
+}
+
+async function buildPulseSnapshot(lang = 'en', forceRefresh = false) {
+  const existingSnap = globalPulseSnapshots.get(lang);
+  if (!forceRefresh && existingSnap?.payload && Date.now() - existingSnap.ts < TOPIC_CACHE_TTL_MS) {
+    return { payload: existingSnap.payload, fromCache: true };
+  }
+
+  const [rawEntries, globalMastodon, blueskyRaw] = await Promise.all([
+    mapWithConcurrency(GLOBAL_HUB_CATALOG, 18, async (meta) => {
+      const place = hubMetaToPlace(meta, lang);
+      const raw = await collectRawTopicsForHub(meta, place, false);
+      const firstRaw =
+        raw.rankedRaw[0] || makeFallbackFirstRaw(meta, place, lang, raw.dominantCategory);
+      const origShort = makeShortTrendLabel(
+        firstRaw.originalTitle,
+        raw.keywords,
+        firstRaw.keyword || ''
+      );
+      const previewRaw = raw.rankedRaw.length > 0 ? raw.rankedRaw.slice(0, 3) : [firstRaw];
+      return { meta, place, raw, firstRaw, origShort, previewRaw };
+    }),
+    fetchGlobalMastodonTrends(),
+    fetchBlueskyTrendingTopics(8),
+  ]);
+
+  // Single multi-q POST translation wave covering all 73 hubs (short label + Top 3 preview titles) & Bluesky pulse
+  const batchEntries = [];
+  const addEntry = (text, hintLang = 'auto') => {
+    const idx = batchEntries.length;
+    batchEntries.push({ text: String(text || '').trim(), hintLang });
+    return idx;
+  };
+
+  const hubRefIndices = rawEntries.map((entry) => {
+    const hint = entry.raw.edition.langHint;
+    const shortIdx = addEntry(entry.origShort, hint);
+    const previewIndices = entry.previewRaw.map((item) =>
+      addEntry(item.originalTitle || item.title, hint)
+    );
+    return { shortIdx, previewIndices };
+  });
+
+  const bskyRefIndices = (blueskyRaw || []).map((b) => addEntry(b.keyword || b.title, 'en'));
+
+  const translated = await translateBatchCached(batchEntries, lang);
+
+  const resolvedHubs = rawEntries.map((entry, i) => {
+    const { meta, place, raw, firstRaw, origShort, previewRaw } = entry;
+    const { shortIdx, previewIndices } = hubRefIndices[i];
+    const shortTr = translated[shortIdx];
+    const fullTr = translated[previewIndices[0]];
+    const topTopics = previewRaw.map((item, k) =>
+      applyTranslationToItem(item, k + 1, translated[previewIndices[k]], lang, meta.id)
+    );
+
+    const topicBundle = assembleHubTopicBundle({
+      meta,
+      raw,
+      lang,
+      firstRaw,
+      origShort,
+      shortTr,
+      fullTr,
+      topTopics,
+      deep: false,
+    });
+
+    hubTopicCache.set(`${meta.id}:${lang}:summary`, { ts: Date.now(), data: topicBundle });
+
+    return {
+      id: meta.id,
+      placeId: place.placeId,
+      name: place.name,
+      countryName: place.countryName,
+      countryCode: place.countryCode,
+      formattedAddress: place.formattedAddress,
+      mapUri: place.mapUri,
+      position: place.position,
+      viewport: place.viewport,
+      region: meta.region,
+      ...topicBundle,
+    };
+  });
+
+  const blueskyLocalized = (blueskyRaw || []).map((b, i) => ({
+    ...b,
+    translatedLabel: translated[bskyRefIndices[i]]?.translated || b.keyword || b.title,
+  }));
+
+  const hubs = resolvedHubs
+    .filter(Boolean)
+    .sort((a, b) => b.buzzScore - a.buzzScore)
+    .map((h, idx) => ({ ...h, rank: idx + 1 }));
+
+  const arcs = buildResonanceArcs(hubs);
+  const summary = buildGlobalPulseSummary(hubs, globalMastodon.tags, blueskyLocalized, lang);
+
+  const payload = {
+    version: APP_VERSION,
+    lang,
+    updatedAt: new Date().toISOString(),
+    hubs,
+    arcs,
+    globalSnsTags: globalMastodon.tags,
+    summary,
+  };
+
+  if (hubs.length > 0) {
+    globalPulseSnapshots.set(lang, { ts: Date.now(), payload });
+  }
+
+  return { payload, fromCache: false };
 }
 
 // ---------------------------------------------------------------------------
@@ -1597,56 +3748,10 @@ app.get('/api/topics/pulse', async (req, res) => {
   const lang = normLang(req.query.lang);
   const forceRefresh = req.query.refresh === '1';
 
-  const existingSnap = globalPulseSnapshots.get(lang);
-  if (!forceRefresh && existingSnap?.payload && Date.now() - existingSnap.ts < TOPIC_CACHE_TTL_MS) {
+  const { payload, fromCache } = await buildPulseSnapshot(lang, forceRefresh);
+  if ((fromCache || !forceRefresh) && payload.hubs.length > 0) {
     res.setHeader('Cache-Control', 'public, s-maxage=45, stale-while-revalidate=180');
-    return res.json(existingSnap.payload);
   }
-
-  const [resolvedHubs, globalMastodon] = await Promise.all([
-    mapWithConcurrency(GLOBAL_HUB_CATALOG, 6, async (meta) => {
-      const place = hubMetaToPlace(meta, lang);
-      const topicBundle = await collectTopicsForHub(meta, place, lang, false);
-      return {
-        id: meta.id,
-        placeId: place.placeId,
-        name: place.name,
-        countryName: place.countryName,
-        countryCode: place.countryCode,
-        formattedAddress: place.formattedAddress,
-        mapUri: place.mapUri,
-        position: place.position,
-        viewport: place.viewport,
-        region: meta.region,
-        ...topicBundle,
-      };
-    }),
-    fetchGlobalMastodonTrends(),
-  ]);
-
-  const hubs = resolvedHubs
-    .filter(Boolean)
-    .sort((a, b) => b.buzzScore - a.buzzScore)
-    .map((h, idx) => ({ ...h, rank: idx + 1 }));
-
-  const arcs = buildResonanceArcs(hubs);
-
-  const payload = {
-    version: APP_VERSION,
-    lang,
-    updatedAt: new Date().toISOString(),
-    hubs,
-    arcs,
-    globalSnsTags: globalMastodon.tags,
-  };
-
-  if (hubs.length > 0) {
-    globalPulseSnapshots.set(lang, { ts: Date.now(), payload });
-    if (!forceRefresh) {
-      res.setHeader('Cache-Control', 'public, s-maxage=45, stale-while-revalidate=180');
-    }
-  }
-
   return res.json(payload);
 });
 
