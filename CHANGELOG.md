@@ -2,6 +2,12 @@
 
 All notable changes to **Global Topic Pulse 3D** are documented in this file following [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] - 2026-12-29
+
+### Changed
+- **Vercel Serverless & CDN Deployment**: Migrated production hosting to Vercel (`vercel.json`, `api/index.js`, `scripts/deploy-vercel.mjs`) with Edge CDN `Cache-Control` headers.
+- **Google Maps Geocoding API v4**: Switched global hub location resolution in `server.js` to Geocoding API v4 for fast, quota-friendly serverless operation.
+
 ## [1.2.0] - 2026-12-29
 
 ### Changed

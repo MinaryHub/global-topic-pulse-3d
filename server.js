@@ -10,10 +10,28 @@ try {
   if (err?.code !== 'ENOENT') throw err;
 }
 
-const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf-8'));
-const APP_VERSION = pkg.version || '1.2.0';
+let pkg = { name: 'global-topic-pulse-3d', version: '1.3.0' };
+try {
+  pkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf-8'));
+} catch {
+  // Fallback in Vercel serverless bundles if package.json is outside __dirname
+}
+const APP_VERSION = pkg.version || '1.3.0';
 
 const RELEASE_HISTORY = [
+  {
+    version: '1.3.0',
+    date: '2026-12-29',
+    tag: 'v1.3.0',
+    highlightsEn: [
+      'Migrated production hosting & serverless API to Vercel CDN + Serverless Functions',
+      'Switched global hub resolution to Google Maps Geocoding API v4 with Edge caching',
+    ],
+    highlightsKo: [
+      '프로덕션 호스팅 및 API 서버를 Vercel(CDN + 서버리스 함수)로 전환',
+      'Google Maps Geocoding API v4 기반 글로벌 거점 해석 및 엣지 캐싱 적용',
+    ],
+  },
   {
     version: '1.2.0',
     date: '2026-12-29',
@@ -671,19 +689,16 @@ async function resolveLocationViaGmp(queryKey, textQuery, lang = 'en', forceRetr
   }
 
   try {
-    const resp = await fetch('https://places.googleapis.com/v1/places:searchText', {
-      method: 'POST',
+    const u = new URL('https://geocode.googleapis.com/v4/geocode/address');
+    u.searchParams.set('address.addressLines', textQuery);
+    u.searchParams.set('languageCode', lang);
+
+    const resp = await fetch(u, {
       headers: {
-        'Content-Type': 'application/json',
         'X-Goog-Api-Key': apiKey,
         'X-Goog-FieldMask':
-          'places.id,places.displayName,places.formattedAddress,places.location,places.viewport,places.googleMapsUri,places.addressComponents',
+          'results.placeId,results.formattedAddress,results.location,results.viewport,results.addressComponents',
       },
-      body: JSON.stringify({
-        textQuery,
-        pageSize: 1,
-        languageCode: lang,
-      }),
       signal: AbortSignal.timeout(6000),
     });
 
@@ -693,7 +708,7 @@ async function resolveLocationViaGmp(queryKey, textQuery, lang = 'en', forceRetr
         error:
           resp.status === 429
             ? formatQuotaError(lang)
-            : data?.error?.message || `Google Maps Places API error (${resp.status})`,
+            : data?.error?.message || `Google Maps Geocoding API error (${resp.status})`,
         status: resp.status,
       };
       if (resp.status === 429 || resp.status === 403 || resp.status === 400) {
@@ -702,34 +717,39 @@ async function resolveLocationViaGmp(queryKey, textQuery, lang = 'en', forceRetr
       return errObj;
     }
 
-    const p = data?.places?.[0];
-    if (!p?.location) {
+    const r = data?.results?.[0];
+    if (!r?.location) {
       return { error: `Location not found for '${textQuery}'.`, status: 404 };
     }
 
-    const countryComp = (p.addressComponents || []).find(
-      (c) => Array.isArray(c.types) && c.types.includes('country')
-    );
+    const comps = Array.isArray(r.addressComponents) ? r.addressComponents : [];
+    const findComp = (type) => comps.find((c) => Array.isArray(c.types) && c.types.includes(type));
+    const cityComp =
+      findComp('locality') ||
+      findComp('postal_town') ||
+      findComp('administrative_area_level_1') ||
+      findComp('country');
+    const countryComp = findComp('country');
+
+    const name = cityComp?.longText || r.formattedAddress?.split(',')[0]?.trim() || textQuery;
 
     const resolved = {
-      placeId: p.id,
-      name: p.displayName?.text || textQuery,
-      formattedAddress: p.formattedAddress || '',
+      placeId: r.placeId,
+      name,
+      formattedAddress: r.formattedAddress || '',
       position: {
-        lat: p.location.latitude,
-        lng: p.location.longitude,
+        lat: r.location.latitude,
+        lng: r.location.longitude,
       },
-      viewport: p.viewport
+      viewport: r.viewport
         ? {
-            south: p.viewport.low?.latitude ?? p.location.latitude - 0.15,
-            west: p.viewport.low?.longitude ?? p.location.longitude - 0.15,
-            north: p.viewport.high?.latitude ?? p.location.latitude + 0.15,
-            east: p.viewport.high?.longitude ?? p.location.longitude + 0.15,
+            south: r.viewport.low?.latitude ?? r.location.latitude - 0.15,
+            west: r.viewport.low?.longitude ?? r.location.longitude - 0.15,
+            north: r.viewport.high?.latitude ?? r.location.latitude + 0.15,
+            east: r.viewport.high?.longitude ?? r.location.longitude + 0.15,
           }
         : null,
-      googleMapsUri:
-        p.googleMapsUri ||
-        `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(textQuery)}&query_place_id=${encodeURIComponent(p.id)}`,
+      googleMapsUri: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(textQuery)}&query_place_id=${encodeURIComponent(r.placeId)}`,
       countryCode: countryComp?.shortText || '',
       countryName: countryComp?.longText || '',
     };
@@ -737,7 +757,7 @@ async function resolveLocationViaGmp(queryKey, textQuery, lang = 'en', forceRetr
     placeCache.set(cacheKey, { ts: Date.now(), place: resolved });
     return { place: resolved };
   } catch {
-    return { error: 'Failed to reach Google Maps Places API.', status: 502 };
+    return { error: 'Failed to reach Google Maps Geocoding API.', status: 502 };
   }
 }
 
@@ -1032,13 +1052,14 @@ app.get('/api/topics/pulse', async (req, res) => {
     existingSnap?.payload &&
     Date.now() - existingSnap.ts < TOPIC_CACHE_TTL_MS
   ) {
+    res.setHeader('Cache-Control', 'public, s-maxage=45, stale-while-revalidate=180');
     return res.json(existingSnap.payload);
   }
 
   let firstMapsError = null;
 
   const [resolvedHubs, globalMastodon] = await Promise.all([
-    mapWithConcurrency(GLOBAL_HUB_CATALOG, 3, async (meta) => {
+    mapWithConcurrency(GLOBAL_HUB_CATALOG, 6, async (meta) => {
       const gmp = await resolveLocationViaGmp(meta.id, meta.placeQuery, lang, retryMaps);
       if (!gmp.place) {
         if (!firstMapsError && gmp.error) firstMapsError = gmp.error;
@@ -1082,6 +1103,9 @@ app.get('/api/topics/pulse', async (req, res) => {
 
   if (hubs.length > 0) {
     globalPulseSnapshots.set(lang, { ts: Date.now(), payload });
+    if (!forceRefresh && !retryMaps) {
+      res.setHeader('Cache-Control', 'public, s-maxage=45, stale-while-revalidate=180');
+    }
   }
 
   return res.status(hubs.length === 0 && firstMapsError ? 502 : 200).json(payload);
@@ -1134,6 +1158,10 @@ app.get('/api/topics/location', async (req, res) => {
     collectTopicsForHub(meta, place, lang, true),
     fetchWeatherForCoords(place.position.lat, place.position.lng, lang),
   ]);
+
+  if (!retryMaps) {
+    res.setHeader('Cache-Control', 'public, s-maxage=45, stale-while-revalidate=180');
+  }
 
   return res.json({
     id: meta.id,
@@ -1248,6 +1276,10 @@ app.use((req, res, next) =>
 const portArg = process.argv.find((a) => a.startsWith('--port='))?.split('=')[1];
 const port = Number(process.env.PORT || portArg) || 8080;
 const host = process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1';
-app.listen(port, host, () => {
-  console.log(`Listening on http://localhost:${port}`);
-});
+if (!process.env.VERCEL) {
+  app.listen(port, host, () => {
+    console.log(`Listening on http://localhost:${port}`);
+  });
+}
+
+export default app;
