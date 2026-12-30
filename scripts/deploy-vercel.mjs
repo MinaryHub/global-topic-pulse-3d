@@ -172,11 +172,19 @@ async function ensureProject() {
 }
 
 async function syncEnvironmentVariables() {
-  const envEntries = [
-    { key: 'VITE_GOOGLE_MAPS_API_KEY', value: process.env.VITE_GOOGLE_MAPS_API_KEY || '' },
-    { key: 'VITE_GOOGLE_MAPS_MAP_ID', value: process.env.VITE_GOOGLE_MAPS_MAP_ID || 'DEMO_MAP_ID' },
-    { key: 'GOOGLE_MAPS_API_KEY', value: process.env.GOOGLE_MAPS_API_KEY || '' },
-  ].filter((e) => e.value);
+  const optionalKeys = (process.env.VERCEL_SYNC_ENV_KEYS || '')
+    .split(',')
+    .map((k) => k.trim())
+    .filter(Boolean);
+
+  const envEntries = optionalKeys
+    .map((key) => ({ key, value: process.env[key] || '' }))
+    .filter((e) => e.value);
+
+  if (envEntries.length === 0) {
+    console.log('Zero API keys required — skipping env var sync.');
+    return;
+  }
 
   for (const { key, value } of envEntries) {
     const res = await vercelApi(`/v10/projects/${encodeURIComponent(PROJECT_NAME)}/env?upsert=true`, {

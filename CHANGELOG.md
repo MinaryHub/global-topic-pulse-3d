@@ -2,6 +2,13 @@
 
 All notable changes to **Global Topic Pulse 3D** are documented in this file following [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] - 2026-12-30
+
+### Changed
+- **Zero Map API Keys Required**: Removed `@vis.gl/react-google-maps` and all Google Maps API key dependencies (`VITE_GOOGLE_MAPS_API_KEY`, `VITE_GOOGLE_MAPS_MAP_ID`, `GOOGLE_MAPS_API_KEY`) so the app runs locally and deploys on Vercel with zero API keys or environment variables.
+- **Standalone Three.js + Natural Earth 3D Globe & 2D Vector Map**: Built a native WebGL 3D Earth globe (`three`, `d3-geo`, `topojson-client`, `world-atlas`) with simple Slate/Light map tones and vivid category-colored 3D hexagonal pulse pillars, 3D geodesic resonance arcs, ground ring beacons, floating HTML trend cards, and an interactive 2D vector map mode.
+- **Key-Free Worldwide City Search & Live Weather**: Switched global hub metadata to verified built-in WGS84 coordinates and powered custom city/country search and live local weather/timezone via Open-Meteo Geocoding & Forecast APIs.
+
 ## [1.3.0] - 2026-12-29
 
 ### Changed

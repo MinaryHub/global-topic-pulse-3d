@@ -149,9 +149,9 @@ export const MapTrendPopover: React.FC<MapTrendPopoverProps> = ({
             >
               <RefreshCw size={13} className={loadingDetail ? 'spin-icon' : ''} />
             </button>
-            {hub.googleMapsUri && (
+            {hub.mapUri && (
               <a
-                href={hub.googleMapsUri}
+                href={hub.mapUri}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="popover-btn"

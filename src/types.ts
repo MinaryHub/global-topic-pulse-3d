@@ -38,7 +38,7 @@ export interface GlobalHub {
   countryName: string;
   countryCode: string;
   formattedAddress: string;
-  googleMapsUri: string;
+  mapUri?: string;
   position: {
     lat: number;
     lng: number;
@@ -93,7 +93,6 @@ export interface PulseResponse {
   hubs: GlobalHub[];
   arcs: ResonanceArc[];
   globalSnsTags: GlobalSnsTag[];
-  mapsError?: string | null;
 }
 
 export interface AutocompletePrediction {
@@ -101,6 +100,10 @@ export interface AutocompletePrediction {
   mainText: string;
   secondaryText: string;
   fullText: string;
+  position: { lat: number; lng: number };
+  countryCode: string;
+  countryName: string;
+  timeZone?: string;
 }
 
 export interface ReleaseEntry {

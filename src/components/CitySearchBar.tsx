@@ -5,18 +5,17 @@ import type { AutocompletePrediction, Lang } from '../types';
 
 interface CitySearchBarProps {
   lang: Lang;
-  onSelectPlaceId: (placeId: string, label: string, sessionToken: string) => void;
+  onSelectPlace: (place: AutocompletePrediction) => void;
   onError: (msg: string) => void;
 }
 
-export const CitySearchBar: React.FC<CitySearchBarProps> = ({ lang, onSelectPlaceId, onError }) => {
+export const CitySearchBar: React.FC<CitySearchBarProps> = ({ lang, onSelectPlace, onError }) => {
   const copy = UI_COPY[lang];
   const [query, setQuery] = useState('');
   const [predictions, setPredictions] = useState<AutocompletePrediction[]>([]);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
 
-  const sessionTokenRef = useRef<string | null>(null);
   const lastFetchedQueryRef = useRef<string>('');
   const latchedFailedQueryRef = useRef<string | null>(null);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
@@ -44,7 +43,6 @@ export const CitySearchBar: React.FC<CitySearchBarProps> = ({ lang, onSelectPlac
     }
 
     const timer = window.setTimeout(async () => {
-      sessionTokenRef.current ??= crypto.randomUUID();
       setLoading(true);
       try {
         const resp = await fetch('/api/places/autocomplete', {
@@ -53,7 +51,6 @@ export const CitySearchBar: React.FC<CitySearchBarProps> = ({ lang, onSelectPlac
           body: JSON.stringify({
             input: trimmed,
             lang,
-            sessionToken: sessionTokenRef.current,
           }),
         });
         const data = await resp.json().catch(() => ({}));
@@ -67,28 +64,14 @@ export const CitySearchBar: React.FC<CitySearchBarProps> = ({ lang, onSelectPlac
         }
 
         lastFetchedQueryRef.current = cacheKey;
-        const parsed: AutocompletePrediction[] = (data?.suggestions ?? [])
-          .map((s: {
-            placePrediction?: {
-              placeId?: string;
-              text?: { text?: string };
-              structuredFormat?: {
-                mainText?: { text?: string };
-                secondaryText?: { text?: string };
-              };
-            };
-          }) => {
-            const p = s?.placePrediction;
-            if (!p?.placeId) return null;
-            const fullText = p.text?.text ?? '';
-            return {
-              placeId: p.placeId,
-              mainText: p.structuredFormat?.mainText?.text ?? fullText,
-              secondaryText: p.structuredFormat?.secondaryText?.text ?? '',
-              fullText,
-            };
-          })
-          .filter(Boolean);
+        const parsed: AutocompletePrediction[] = Array.isArray(data?.predictions)
+          ? data.predictions.filter(
+              (p: Partial<AutocompletePrediction>) =>
+                Boolean(p?.placeId) &&
+                typeof p?.position?.lat === 'number' &&
+                typeof p?.position?.lng === 'number'
+            )
+          : [];
 
         setPredictions(parsed);
         setOpen(parsed.length > 0);
@@ -97,18 +80,16 @@ export const CitySearchBar: React.FC<CitySearchBarProps> = ({ lang, onSelectPlac
       } finally {
         setLoading(false);
       }
-    }, 300);
+    }, 260);
 
     return () => window.clearTimeout(timer);
   }, [query, lang, onError, copy.networkError]);
 
   const handleChoose = (pred: AutocompletePrediction) => {
-    const token = sessionTokenRef.current || crypto.randomUUID();
-    sessionTokenRef.current = null;
     lastFetchedQueryRef.current = `${pred.mainText}:${lang}`;
     setQuery(pred.mainText);
     setOpen(false);
-    onSelectPlaceId(pred.placeId, pred.fullText, token);
+    onSelectPlace(pred);
   };
 
   return (

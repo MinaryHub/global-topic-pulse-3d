@@ -10,15 +10,28 @@ try {
   if (err?.code !== 'ENOENT') throw err;
 }
 
-let pkg = { name: 'global-topic-pulse-3d', version: '1.3.0' };
+let pkg = { name: 'global-topic-pulse-3d', version: '1.4.0' };
 try {
   pkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf-8'));
 } catch {
   // Fallback in Vercel serverless bundles if package.json is outside __dirname
 }
-const APP_VERSION = pkg.version || '1.3.0';
+const APP_VERSION = pkg.version || '1.4.0';
 
 const RELEASE_HISTORY = [
+  {
+    version: '1.4.0',
+    date: '2026-12-30',
+    tag: 'v1.4.0',
+    highlightsEn: [
+      'Removed all external Map API key dependencies — runs & deploys with zero API keys',
+      'Built standalone Three.js + Natural Earth 3D WebGL Globe & 2D Vector Map with Open-Meteo search & weather',
+    ],
+    highlightsKo: [
+      '외부 Map API 키 의존성 전면 제거 — 별도 API 키나 환경변수 없이 즉시 실행 및 배포',
+      '자체 Three.js + Natural Earth 3D WebGL 지구본·2D 벡터 지도 및 Open-Meteo 도시 검색·날씨 엔진 탑재',
+    ],
+  },
   {
     version: '1.3.0',
     date: '2026-12-29',
@@ -68,11 +81,11 @@ const RELEASE_HISTORY = [
     tag: 'v1.0.0',
     highlightsEn: [
       'Initial 3D global real-time News, Google Trends, Mastodon & HN pulse engine',
-      'World city & country search backed by Google Maps Platform APIs',
+      'World city & country search with live local weather & timezone context',
     ],
     highlightsKo: [
       '전 세계 실시간 뉴스, 급상승 트렌드, SNS 토픽 3D 지구본 엔진 초기 출시',
-      'Google Maps 기반 전 세계 국가·도시 실시간 검색 및 날씨 연동',
+      '전 세계 국가·도시 실시간 검색 및 현지 날씨·시간대 연동',
     ],
   },
 ];
@@ -80,15 +93,19 @@ const RELEASE_HISTORY = [
 const app = express();
 app.use(express.json({ limit: '16kb' }));
 
-const PLACE_ID_RE = /^[A-Za-z0-9_-]{1,256}$/;
 const PLACE_CACHE_TTL_MS = 25 * 60 * 1000;
 const TOPIC_CACHE_TTL_MS = 40 * 1000;
 const WEATHER_CACHE_TTL_MS = 10 * 60 * 1000;
 
-// Catalog contains ONLY search queries and edition metadata — ZERO hardcoded coordinates.
+// Built-in verified WGS84 geographic metadata for 18 global hubs (100% key-free)
 const GLOBAL_HUB_CATALOG = [
   {
     id: 'us-newyork',
+    nameEn: 'New York',
+    nameKo: '뉴욕',
+    lat: 40.7128,
+    lng: -74.006,
+    timeZone: 'America/New_York',
     placeQuery: 'New York, NY, USA',
     newsQueryEn: 'New York City breaking trending',
     newsQueryKo: '뉴욕 미국 이슈',
@@ -103,6 +120,11 @@ const GLOBAL_HUB_CATALOG = [
   },
   {
     id: 'us-sf',
+    nameEn: 'San Francisco',
+    nameKo: '샌프란시스코',
+    lat: 37.7749,
+    lng: -122.4194,
+    timeZone: 'America/Los_Angeles',
     placeQuery: 'San Francisco, CA, USA',
     newsQueryEn: 'San Francisco Silicon Valley AI tech',
     newsQueryKo: '샌프란시스코 실리콘밸리 AI',
@@ -117,6 +139,11 @@ const GLOBAL_HUB_CATALOG = [
   },
   {
     id: 'gb-london',
+    nameEn: 'London',
+    nameKo: '런던',
+    lat: 51.5072,
+    lng: -0.1276,
+    timeZone: 'Europe/London',
     placeQuery: 'London, United Kingdom',
     newsQueryEn: 'London UK breaking trending',
     newsQueryKo: '런던 영국 이슈',
@@ -131,6 +158,11 @@ const GLOBAL_HUB_CATALOG = [
   },
   {
     id: 'kr-seoul',
+    nameEn: 'Seoul',
+    nameKo: '서울',
+    lat: 37.5665,
+    lng: 126.978,
+    timeZone: 'Asia/Seoul',
     placeQuery: 'Seoul, South Korea',
     newsQueryEn: 'Seoul South Korea news tech culture',
     newsQueryKo: '서울 한국 속보 이슈',
@@ -145,6 +177,11 @@ const GLOBAL_HUB_CATALOG = [
   },
   {
     id: 'jp-tokyo',
+    nameEn: 'Tokyo',
+    nameKo: '도쿄',
+    lat: 35.6762,
+    lng: 139.6503,
+    timeZone: 'Asia/Tokyo',
     placeQuery: 'Tokyo, Japan',
     newsQueryEn: 'Tokyo Japan breaking trending news',
     newsQueryKo: '도쿄 일본 이슈',
@@ -159,6 +196,11 @@ const GLOBAL_HUB_CATALOG = [
   },
   {
     id: 'fr-paris',
+    nameEn: 'Paris',
+    nameKo: '파리',
+    lat: 48.8566,
+    lng: 2.3522,
+    timeZone: 'Europe/Paris',
     placeQuery: 'Paris, France',
     newsQueryEn: 'Paris France breaking news trending',
     newsQueryKo: '파리 프랑스 이슈',
@@ -173,6 +215,11 @@ const GLOBAL_HUB_CATALOG = [
   },
   {
     id: 'de-berlin',
+    nameEn: 'Berlin',
+    nameKo: '베를린',
+    lat: 52.52,
+    lng: 13.405,
+    timeZone: 'Europe/Berlin',
     placeQuery: 'Berlin, Germany',
     newsQueryEn: 'Berlin Germany news economy tech',
     newsQueryKo: '베를린 독일 이슈',
@@ -187,6 +234,11 @@ const GLOBAL_HUB_CATALOG = [
   },
   {
     id: 'sg-singapore',
+    nameEn: 'Singapore',
+    nameKo: '싱가포르',
+    lat: 1.3521,
+    lng: 103.8198,
+    timeZone: 'Asia/Singapore',
     placeQuery: 'Singapore',
     newsQueryEn: 'Singapore breaking finance tech news',
     newsQueryKo: '싱가포르 경제 테크',
@@ -201,6 +253,11 @@ const GLOBAL_HUB_CATALOG = [
   },
   {
     id: 'tw-taipei',
+    nameEn: 'Taipei',
+    nameKo: '타이베이',
+    lat: 25.033,
+    lng: 121.5654,
+    timeZone: 'Asia/Taipei',
     placeQuery: 'Taipei, Taiwan',
     newsQueryEn: 'Taipei Taiwan semiconductor tech news',
     newsQueryKo: '타이베이 대만 반도체 이슈',
@@ -215,6 +272,11 @@ const GLOBAL_HUB_CATALOG = [
   },
   {
     id: 'au-sydney',
+    nameEn: 'Sydney',
+    nameKo: '시드니',
+    lat: -33.8688,
+    lng: 151.2093,
+    timeZone: 'Australia/Sydney',
     placeQuery: 'Sydney, Australia',
     newsQueryEn: 'Sydney Australia breaking news',
     newsQueryKo: '시드니 호주 이슈',
@@ -229,6 +291,11 @@ const GLOBAL_HUB_CATALOG = [
   },
   {
     id: 'in-mumbai',
+    nameEn: 'Mumbai',
+    nameKo: '뭄바이',
+    lat: 19.076,
+    lng: 72.8777,
+    timeZone: 'Asia/Kolkata',
     placeQuery: 'Mumbai, India',
     newsQueryEn: 'Mumbai India breaking market tech',
     newsQueryKo: '뭄바이 인도 경제 이슈',
@@ -243,6 +310,11 @@ const GLOBAL_HUB_CATALOG = [
   },
   {
     id: 'ca-toronto',
+    nameEn: 'Toronto',
+    nameKo: '토론토',
+    lat: 43.6532,
+    lng: -79.3832,
+    timeZone: 'America/Toronto',
     placeQuery: 'Toronto, Canada',
     newsQueryEn: 'Toronto Canada breaking news',
     newsQueryKo: '토론토 캐나다 이슈',
@@ -257,6 +329,11 @@ const GLOBAL_HUB_CATALOG = [
   },
   {
     id: 'br-saopaulo',
+    nameEn: 'São Paulo',
+    nameKo: '상파울루',
+    lat: -23.5505,
+    lng: -46.6333,
+    timeZone: 'America/Sao_Paulo',
     placeQuery: 'Sao Paulo, Brazil',
     newsQueryEn: 'Sao Paulo Brazil news economy',
     newsQueryKo: '상파울루 브라질 이슈',
@@ -271,6 +348,11 @@ const GLOBAL_HUB_CATALOG = [
   },
   {
     id: 'mx-mexicocity',
+    nameEn: 'Mexico City',
+    nameKo: '멕시코시티',
+    lat: 19.4326,
+    lng: -99.1332,
+    timeZone: 'America/Mexico_City',
     placeQuery: 'Mexico City, Mexico',
     newsQueryEn: 'Mexico City breaking news',
     newsQueryKo: '멕시코시티 멕시코 이슈',
@@ -285,6 +367,11 @@ const GLOBAL_HUB_CATALOG = [
   },
   {
     id: 'es-madrid',
+    nameEn: 'Madrid',
+    nameKo: '마드리드',
+    lat: 40.4168,
+    lng: -3.7038,
+    timeZone: 'Europe/Madrid',
     placeQuery: 'Madrid, Spain',
     newsQueryEn: 'Madrid Spain breaking news',
     newsQueryKo: '마드리드 스페인 이슈',
@@ -299,6 +386,11 @@ const GLOBAL_HUB_CATALOG = [
   },
   {
     id: 'ae-dubai',
+    nameEn: 'Dubai',
+    nameKo: '두바이',
+    lat: 25.2048,
+    lng: 55.2708,
+    timeZone: 'Asia/Dubai',
     placeQuery: 'Dubai, United Arab Emirates',
     newsQueryEn: 'Dubai UAE business tech news',
     newsQueryKo: '두바이 UAE 경제 이슈',
@@ -313,6 +405,11 @@ const GLOBAL_HUB_CATALOG = [
   },
   {
     id: 'tr-istanbul',
+    nameEn: 'Istanbul',
+    nameKo: '이스탄불',
+    lat: 41.0082,
+    lng: 28.9784,
+    timeZone: 'Europe/Istanbul',
     placeQuery: 'Istanbul, Turkiye',
     newsQueryEn: 'Istanbul Turkey news',
     newsQueryKo: '이스탄불 튀르키예 이슈',
@@ -327,6 +424,11 @@ const GLOBAL_HUB_CATALOG = [
   },
   {
     id: 'za-johannesburg',
+    nameEn: 'Johannesburg',
+    nameKo: '요하네스버그',
+    lat: -26.2041,
+    lng: 28.0473,
+    timeZone: 'Africa/Johannesburg',
     placeQuery: 'Johannesburg, South Africa',
     newsQueryEn: 'Johannesburg South Africa breaking news',
     newsQueryKo: '요하네스버그 남아공 이슈',
@@ -341,8 +443,52 @@ const GLOBAL_HUB_CATALOG = [
   },
 ];
 
+const KO_SHORT_QUERY_ALIASES = {
+  서울: 'Seoul',
+  부산: 'Busan',
+  인천: 'Incheon',
+  대구: 'Daegu',
+  대전: 'Daejeon',
+  광주: 'Gwangju',
+  울산: 'Ulsan',
+  세종: 'Sejong',
+  제주: 'Jeju',
+  수원: 'Suwon',
+  안양: 'Anyang',
+  성남: 'Seongnam',
+  고양: 'Goyang',
+  용인: 'Yongin',
+  한국: 'Seoul',
+  대한민국: 'Seoul',
+  미국: 'New York',
+  일본: 'Tokyo',
+  오사카: 'Osaka',
+  교토: 'Kyoto',
+  후쿠오카: 'Fukuoka',
+  중국: 'Beijing',
+  베이징: 'Beijing',
+  상하이: 'Shanghai',
+  홍콩: 'Hong Kong',
+  대만: 'Taipei',
+  영국: 'London',
+  런던: 'London',
+  프랑스: 'Paris',
+  파리: 'Paris',
+  독일: 'Berlin',
+  스페인: 'Madrid',
+  이탈리아: 'Rome',
+  로마: 'Rome',
+  호주: 'Sydney',
+  캐나다: 'Toronto',
+  인도: 'Mumbai',
+  브라질: 'Sao Paulo',
+  멕시코: 'Mexico City',
+  싱가포르: 'Singapore',
+  두바이: 'Dubai',
+  뉴욕: 'New York',
+};
+
 const placeCache = new Map();
-const latchedPlaceErrors = new Map();
 const hubTopicCache = new Map();
 const countryTrendsCache = new Map();
 const weatherCache = new Map();
@@ -658,230 +804,205 @@ async function fetchGlobalMastodonTrends() {
   }
 }
 
-function formatQuotaError(lang = 'en') {
-  return lang === 'ko'
-    ? '무료 Starter Tier Maps 데모 키의 일일 장소 조회 한도에 도달했습니다(24시간마다 초기화). 한도 제한 없이 사용하려면 프로젝트를 업그레이드해 주세요.'
-    : 'Daily Starter Tier Maps Demo Key lookup limit reached (resets every 24h). Upgrade the project to lift daily demo limits.';
+function buildOsmMapUri(lat, lng) {
+  return `https://www.openstreetmap.org/?mlat=${lat.toFixed(4)}&mlon=${lng.toFixed(4)}#map=11/${lat.toFixed(4)}/${lng.toFixed(4)}`;
 }
 
-async function resolveLocationViaGmp(queryKey, textQuery, lang = 'en', forceRetry = false) {
-  const apiKey = process.env.GOOGLE_MAPS_API_KEY;
-  if (!apiKey) {
-    return {
-      error:
-        lang === 'ko'
-          ? '서버에 GOOGLE_MAPS_API_KEY가 설정되어 있지 않습니다.'
-          : 'Missing GOOGLE_MAPS_API_KEY on server.',
-      status: 500,
-    };
-  }
-
-  const cacheKey = `${queryKey}:${lang}`;
-  if (forceRetry) {
-    latchedPlaceErrors.delete(cacheKey);
-  } else if (latchedPlaceErrors.has(cacheKey)) {
-    return latchedPlaceErrors.get(cacheKey);
-  }
-
-  const cached = placeCache.get(cacheKey);
-  if (cached && Date.now() - cached.ts < PLACE_CACHE_TTL_MS) {
-    return { place: cached.place };
-  }
-
-  try {
-    const u = new URL('https://geocode.googleapis.com/v4/geocode/address');
-    u.searchParams.set('address.addressLines', textQuery);
-    u.searchParams.set('languageCode', lang);
-
-    const resp = await fetch(u, {
-      headers: {
-        'X-Goog-Api-Key': apiKey,
-        'X-Goog-FieldMask':
-          'results.placeId,results.formattedAddress,results.location,results.viewport,results.addressComponents',
-      },
-      signal: AbortSignal.timeout(6000),
-    });
-
-    const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) {
-      const errObj = {
-        error:
-          resp.status === 429
-            ? formatQuotaError(lang)
-            : data?.error?.message || `Google Maps Geocoding API error (${resp.status})`,
-        status: resp.status,
-      };
-      if (resp.status === 429 || resp.status === 403 || resp.status === 400) {
-        latchedPlaceErrors.set(cacheKey, errObj);
-      }
-      return errObj;
-    }
-
-    const r = data?.results?.[0];
-    if (!r?.location) {
-      return { error: `Location not found for '${textQuery}'.`, status: 404 };
-    }
-
-    const comps = Array.isArray(r.addressComponents) ? r.addressComponents : [];
-    const findComp = (type) => comps.find((c) => Array.isArray(c.types) && c.types.includes(type));
-    const cityComp =
-      findComp('locality') ||
-      findComp('postal_town') ||
-      findComp('administrative_area_level_1') ||
-      findComp('country');
-    const countryComp = findComp('country');
-
-    const name = cityComp?.longText || r.formattedAddress?.split(',')[0]?.trim() || textQuery;
-
-    const resolved = {
-      placeId: r.placeId,
-      name,
-      formattedAddress: r.formattedAddress || '',
-      position: {
-        lat: r.location.latitude,
-        lng: r.location.longitude,
-      },
-      viewport: r.viewport
-        ? {
-            south: r.viewport.low?.latitude ?? r.location.latitude - 0.15,
-            west: r.viewport.low?.longitude ?? r.location.longitude - 0.15,
-            north: r.viewport.high?.latitude ?? r.location.latitude + 0.15,
-            east: r.viewport.high?.longitude ?? r.location.longitude + 0.15,
-          }
-        : null,
-      googleMapsUri: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(textQuery)}&query_place_id=${encodeURIComponent(r.placeId)}`,
-      countryCode: countryComp?.shortText || '',
-      countryName: countryComp?.longText || '',
-    };
-
-    placeCache.set(cacheKey, { ts: Date.now(), place: resolved });
-    return { place: resolved };
-  } catch {
-    return { error: 'Failed to reach Google Maps Geocoding API.', status: 502 };
-  }
+function hubMetaToPlace(meta, lang = 'en') {
+  const name = lang === 'ko' ? meta.nameKo : meta.nameEn;
+  const countryName = lang === 'ko' ? meta.countryLabelKo : meta.countryLabelEn;
+  return {
+    placeId: meta.id,
+    name,
+    formattedAddress: `${name}, ${countryName}`,
+    position: { lat: meta.lat, lng: meta.lng },
+    viewport: null,
+    mapUri: buildOsmMapUri(meta.lat, meta.lng),
+    countryCode: meta.countryCode,
+    countryName,
+    timeZone: meta.timeZone,
+  };
 }
 
-async function resolvePlaceByIdViaGmp(placeId, sessionToken, lang = 'en', forceRetry = false) {
-  const cleanId = String(placeId || '').replace(/^places\//, '');
-  if (!PLACE_ID_RE.test(cleanId)) {
-    return { error: 'Invalid Place ID.', status: 400 };
-  }
-
-  const cacheKey = `id:${cleanId}:${lang}`;
-  if (forceRetry) {
-    latchedPlaceErrors.delete(cacheKey);
-  } else if (latchedPlaceErrors.has(cacheKey)) {
-    return latchedPlaceErrors.get(cacheKey);
-  }
-
-  const cached = placeCache.get(cacheKey);
-  if (cached && Date.now() - cached.ts < PLACE_CACHE_TTL_MS) {
-    return { place: cached.place };
-  }
-
-  const apiKey = process.env.GOOGLE_MAPS_API_KEY;
-  if (!apiKey) {
-    return { error: 'Missing GOOGLE_MAPS_API_KEY on server.', status: 500 };
-  }
-
-  try {
-    const u = new URL(`https://places.googleapis.com/v1/places/${encodeURIComponent(cleanId)}`);
-    u.searchParams.set('languageCode', lang);
-    if (typeof sessionToken === 'string' && sessionToken.length > 0 && sessionToken.length <= 128) {
-      u.searchParams.set('sessionToken', sessionToken);
-    }
-
-    const resp = await fetch(u, {
-      headers: {
-        'X-Goog-Api-Key': apiKey,
-        'X-Goog-FieldMask':
-          'id,displayName,formattedAddress,location,viewport,googleMapsUri,addressComponents',
-      },
-      signal: AbortSignal.timeout(6000),
-    });
-    const p = await resp.json().catch(() => ({}));
-    if (!resp.ok) {
-      const errObj = {
-        error:
-          resp.status === 429
-            ? formatQuotaError(lang)
-            : p?.error?.message || `Google Maps Place Details error (${resp.status})`,
-        status: resp.status,
-      };
-      if (resp.status === 429 || resp.status === 403 || resp.status === 400) {
-        latchedPlaceErrors.set(cacheKey, errObj);
-      }
-      return errObj;
-    }
-
-    if (!p?.location) {
-      return { error: 'Selected place has no coordinates.', status: 404 };
-    }
-
-    const countryComp = (p.addressComponents || []).find(
-      (c) => Array.isArray(c.types) && c.types.includes('country')
-    );
-
-    const resolved = {
-      placeId: p.id,
-      name: p.displayName?.text || cleanId,
-      formattedAddress: p.formattedAddress || '',
-      position: {
-        lat: p.location.latitude,
-        lng: p.location.longitude,
-      },
-      viewport: p.viewport
-        ? {
-            south: p.viewport.low?.latitude ?? p.location.latitude - 0.15,
-            west: p.viewport.low?.longitude ?? p.location.longitude - 0.15,
-            north: p.viewport.high?.latitude ?? p.location.latitude + 0.15,
-            east: p.viewport.high?.longitude ?? p.location.longitude + 0.15,
-          }
-        : null,
-      googleMapsUri: p.googleMapsUri || '',
-      countryCode: countryComp?.shortText || 'US',
-      countryName: countryComp?.longText || '',
-    };
-
-    placeCache.set(cacheKey, { ts: Date.now(), place: resolved });
-    return { place: resolved };
-  } catch {
-    return { error: 'Failed to fetch Place Details from Google Maps.', status: 502 };
-  }
+function mapWmoWeatherCode(code, lang = 'en') {
+  const c = Number(code);
+  const ko = lang === 'ko';
+  if (c === 0) return ko ? '맑음' : 'Clear';
+  if (c === 1 || c === 2) return ko ? '구름 조금' : 'Partly cloudy';
+  if (c === 3) return ko ? '흐림' : 'Overcast';
+  if (c === 45 || c === 48) return ko ? '안개' : 'Fog';
+  if (c >= 51 && c <= 57) return ko ? '이슬비' : 'Drizzle';
+  if (c >= 61 && c <= 67) return ko ? '비' : 'Rain';
+  if (c >= 71 && c <= 77) return ko ? '눈' : 'Snow';
+  if (c >= 80 && c <= 82) return ko ? '소나기' : 'Showers';
+  if (c >= 85 && c <= 86) return ko ? '눈보라' : 'Snow showers';
+  if (c >= 95 && c <= 99) return ko ? '뇌우' : 'Thunderstorm';
+  return ko ? '보통' : 'Fair';
 }
 
-async function fetchWeatherForCoords(lat, lng, lang = 'en') {
+async function fetchWeatherForCoords(lat, lng, lang = 'en', fallbackTz = null) {
   const key = `${lat.toFixed(2)},${lng.toFixed(2)}:${lang}`;
   const cached = weatherCache.get(key);
   if (cached && Date.now() - cached.ts < WEATHER_CACHE_TTL_MS) return cached.data;
 
-  const apiKey = process.env.GOOGLE_MAPS_API_KEY;
-  if (!apiKey) return null;
-
   try {
-    const u = new URL('https://weather.googleapis.com/v1/currentConditions:lookup');
-    u.searchParams.set('location.latitude', String(lat));
-    u.searchParams.set('location.longitude', String(lng));
-    u.searchParams.set('languageCode', lang);
-    const resp = await fetch(u, {
-      headers: { 'X-Goog-Api-Key': apiKey },
-      signal: AbortSignal.timeout(4500),
-    });
-    if (!resp.ok) return null;
+    const u = new URL('https://api.open-meteo.com/v1/forecast');
+    u.searchParams.set('latitude', String(lat));
+    u.searchParams.set('longitude', String(lng));
+    u.searchParams.set('current', 'temperature_2m,weather_code,is_day');
+    u.searchParams.set('timezone', 'auto');
+    const resp = await fetch(u, { signal: AbortSignal.timeout(4500) });
+    if (!resp.ok) {
+      return { timeZoneId: fallbackTz || null, conditionText: '', temperatureC: null, isDaytime: true };
+    }
     const raw = await resp.json();
+    const cur = raw?.current || {};
     const data = {
-      timeZoneId: raw?.timeZone?.id || null,
-      conditionText: raw?.weatherCondition?.description?.text || '',
+      timeZoneId: raw?.timezone || fallbackTz || null,
+      conditionText:
+        typeof cur.weather_code === 'number' ? mapWmoWeatherCode(cur.weather_code, lang) : '',
       temperatureC:
-        typeof raw?.temperature?.degrees === 'number'
-          ? Math.round(raw.temperature.degrees * 10) / 10
+        typeof cur.temperature_2m === 'number'
+          ? Math.round(cur.temperature_2m * 10) / 10
           : null,
-      isDaytime: Boolean(raw?.isDaytime),
+      isDaytime: cur.is_day !== 0,
     };
     weatherCache.set(key, { ts: Date.now(), data });
     return data;
   } catch {
-    return null;
+    return { timeZoneId: fallbackTz || null, conditionText: '', temperatureC: null, isDaytime: true };
+  }
+}
+
+async function queryOpenMeteoSearch(name, lang, count = 7) {
+  try {
+    const u = new URL('https://geocoding-api.open-meteo.com/v1/search');
+    u.searchParams.set('name', name);
+    u.searchParams.set('count', String(count));
+    u.searchParams.set('language', lang);
+    u.searchParams.set('format', 'json');
+    const resp = await fetch(u, { signal: AbortSignal.timeout(4500) });
+    if (!resp.ok) return [];
+    const data = await resp.json().catch(() => ({}));
+    return Array.isArray(data?.results) ? data.results : [];
+  } catch {
+    return [];
+  }
+}
+
+async function searchOpenLocations(rawInput, lang = 'en') {
+  const input = String(rawInput || '').trim();
+  if (!input) return [];
+
+  const cacheKey = `search:${input.toLowerCase()}:${lang}`;
+  const cached = placeCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < PLACE_CACHE_TTL_MS) {
+    return cached.results;
+  }
+
+  const lower = input.toLowerCase();
+  const predictions = [];
+  const seenCoords = new Set();
+
+  const pushUnique = (pred) => {
+    const coordKey = `${pred.position.lat.toFixed(1)},${pred.position.lng.toFixed(1)}`;
+    if (seenCoords.has(coordKey)) return;
+    seenCoords.add(coordKey);
+    predictions.push(pred);
+  };
+
+  // 1. Instant built-in global hub matches
+  for (const meta of GLOBAL_HUB_CATALOG) {
+    const fields = [meta.nameEn, meta.nameKo, meta.countryLabelEn, meta.countryLabelKo, meta.countryCode];
+    if (fields.some((f) => f && f.toLowerCase().includes(lower))) {
+      const mainText = lang === 'ko' ? meta.nameKo : meta.nameEn;
+      const countryName = lang === 'ko' ? meta.countryLabelKo : meta.countryLabelEn;
+      pushUnique({
+        placeId: meta.id,
+        mainText,
+        secondaryText: countryName,
+        fullText: `${mainText}, ${countryName}`,
+        position: { lat: meta.lat, lng: meta.lng },
+        countryCode: meta.countryCode,
+        countryName,
+        timeZone: meta.timeZone,
+      });
+    }
+  }
+
+  // 2. Worldwide key-free Open-Meteo Geocoding API (with 2-char Korean alias fallback)
+  const effectiveQuery = KO_SHORT_QUERY_ALIASES[input] || input;
+  let remote = await queryOpenMeteoSearch(effectiveQuery, lang, 7);
+  if (remote.length === 0 && effectiveQuery !== input) {
+    remote = await queryOpenMeteoSearch(input, lang, 7);
+  }
+  if (remote.length === 0 && lang === 'ko') {
+    remote = await queryOpenMeteoSearch(effectiveQuery, 'en', 7);
+  }
+
+  for (const r of remote) {
+    if (typeof r?.latitude !== 'number' || typeof r?.longitude !== 'number') continue;
+    const mainText = r.name || effectiveQuery;
+    const countryName = r.country || '';
+    const secondaryParts = [r.admin1 && r.admin1 !== mainText ? r.admin1 : '', countryName].filter(Boolean);
+    pushUnique({
+      placeId: `geo-${r.id}`,
+      mainText,
+      secondaryText: secondaryParts.join(', '),
+      fullText: [mainText, countryName].filter(Boolean).join(', '),
+      position: { lat: r.latitude, lng: r.longitude },
+      countryCode: String(r.country_code || 'US').toUpperCase(),
+      countryName,
+      timeZone: r.timezone || '',
+    });
+    if (predictions.length >= 8) break;
+  }
+
+  placeCache.set(cacheKey, { ts: Date.now(), results: predictions });
+  return predictions;
+}
+
+async function resolveOpenPlaceById(placeId, lang = 'en') {
+  const numId = String(placeId || '').replace(/^geo-/, '');
+  if (!/^\d{1,16}$/.test(numId)) {
+    return { error: 'Invalid location identifier.', status: 400 };
+  }
+
+  const cacheKey = `geo-id:${numId}:${lang}`;
+  const cached = placeCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < PLACE_CACHE_TTL_MS) {
+    return { place: cached.place };
+  }
+
+  try {
+    const u = new URL('https://geocoding-api.open-meteo.com/v1/get');
+    u.searchParams.set('id', numId);
+    u.searchParams.set('language', lang);
+    const resp = await fetch(u, { signal: AbortSignal.timeout(4500) });
+    if (!resp.ok) {
+      return { error: `Location lookup error (${resp.status})`, status: resp.status };
+    }
+    const r = await resp.json().catch(() => ({}));
+    if (typeof r?.latitude !== 'number' || typeof r?.longitude !== 'number') {
+      return { error: 'Selected place not found.', status: 404 };
+    }
+    const name = r.name || `Location ${numId}`;
+    const countryName = r.country || '';
+    const place = {
+      placeId: `geo-${r.id}`,
+      name,
+      formattedAddress: [name, r.admin1, countryName].filter(Boolean).join(', '),
+      position: { lat: r.latitude, lng: r.longitude },
+      viewport: null,
+      mapUri: buildOsmMapUri(r.latitude, r.longitude),
+      countryCode: String(r.country_code || 'US').toUpperCase(),
+      countryName,
+      timeZone: r.timezone || null,
+    };
+    placeCache.set(cacheKey, { ts: Date.now(), place });
+    return { place };
+  } catch {
+    return { error: 'Failed to reach Open-Meteo Geocoding API.', status: 502 };
   }
 }
 
@@ -1043,40 +1164,27 @@ app.get('/api/version', (_req, res) => {
 app.get('/api/topics/pulse', async (req, res) => {
   const lang = normLang(req.query.lang);
   const forceRefresh = req.query.refresh === '1';
-  const retryMaps = req.query.retryMaps === '1';
 
   const existingSnap = globalPulseSnapshots.get(lang);
-  if (
-    !forceRefresh &&
-    !retryMaps &&
-    existingSnap?.payload &&
-    Date.now() - existingSnap.ts < TOPIC_CACHE_TTL_MS
-  ) {
+  if (!forceRefresh && existingSnap?.payload && Date.now() - existingSnap.ts < TOPIC_CACHE_TTL_MS) {
     res.setHeader('Cache-Control', 'public, s-maxage=45, stale-while-revalidate=180');
     return res.json(existingSnap.payload);
   }
 
-  let firstMapsError = null;
-
   const [resolvedHubs, globalMastodon] = await Promise.all([
     mapWithConcurrency(GLOBAL_HUB_CATALOG, 6, async (meta) => {
-      const gmp = await resolveLocationViaGmp(meta.id, meta.placeQuery, lang, retryMaps);
-      if (!gmp.place) {
-        if (!firstMapsError && gmp.error) firstMapsError = gmp.error;
-        return null;
-      }
-      const topicBundle = await collectTopicsForHub(meta, gmp.place, lang, false);
+      const place = hubMetaToPlace(meta, lang);
+      const topicBundle = await collectTopicsForHub(meta, place, lang, false);
       return {
         id: meta.id,
-        placeId: gmp.place.placeId,
-        name: gmp.place.name,
-        countryName:
-          gmp.place.countryName || (lang === 'ko' ? meta.countryLabelKo : meta.countryLabelEn),
-        countryCode: gmp.place.countryCode || meta.countryCode,
-        formattedAddress: gmp.place.formattedAddress,
-        googleMapsUri: gmp.place.googleMapsUri,
-        position: gmp.place.position,
-        viewport: gmp.place.viewport,
+        placeId: place.placeId,
+        name: place.name,
+        countryName: place.countryName,
+        countryCode: place.countryCode,
+        formattedAddress: place.formattedAddress,
+        mapUri: place.mapUri,
+        position: place.position,
+        viewport: place.viewport,
         region: meta.region,
         ...topicBundle,
       };
@@ -1098,42 +1206,64 @@ app.get('/api/topics/pulse', async (req, res) => {
     hubs,
     arcs,
     globalSnsTags: globalMastodon.tags,
-    mapsError: hubs.length === 0 ? firstMapsError : null,
   };
 
   if (hubs.length > 0) {
     globalPulseSnapshots.set(lang, { ts: Date.now(), payload });
-    if (!forceRefresh && !retryMaps) {
+    if (!forceRefresh) {
       res.setHeader('Cache-Control', 'public, s-maxage=45, stale-while-revalidate=180');
     }
   }
 
-  return res.status(hubs.length === 0 && firstMapsError ? 502 : 200).json(payload);
+  return res.json(payload);
 });
 
-// 2. Deep Real-Time Briefing for Selected Map Marker or Custom Searched Location
+// 2. Deep Real-Time Briefing for Selected Map Marker or Custom Searched Location (Stateless)
 app.get('/api/topics/location', async (req, res) => {
   const lang = normLang(req.query.lang);
   const hubId = typeof req.query.hubId === 'string' ? req.query.hubId.trim() : '';
   const placeId = typeof req.query.placeId === 'string' ? req.query.placeId.trim() : '';
-  const sessionToken = typeof req.query.sessionToken === 'string' ? req.query.sessionToken.trim() : '';
-  const retryMaps = req.query.retryMaps === '1';
 
-  let meta = GLOBAL_HUB_CATALOG.find((h) => h.id === hubId) || null;
+  const rawLat = req.query.lat !== undefined ? Number(req.query.lat) : NaN;
+  const rawLng = req.query.lng !== undefined ? Number(req.query.lng) : NaN;
+  const rawName = typeof req.query.name === 'string' ? req.query.name.trim() : '';
+  const rawCc = typeof req.query.cc === 'string' ? req.query.cc.trim().toUpperCase() : '';
+  const rawCountry = typeof req.query.country === 'string' ? req.query.country.trim() : '';
+  const rawTz = typeof req.query.tz === 'string' ? req.query.tz.trim() : '';
+
+  let meta =
+    GLOBAL_HUB_CATALOG.find((h) => h.id === hubId || (placeId && h.id === placeId)) || null;
   let place = null;
 
   if (meta) {
-    const gmp = await resolveLocationViaGmp(meta.id, meta.placeQuery, lang, retryMaps);
-    if (!gmp.place) {
-      return res.status(gmp.status || 502).json({ error: gmp.error || 'Failed to resolve location.' });
+    place = hubMetaToPlace(meta, lang);
+  } else if (Number.isFinite(rawLat) && Number.isFinite(rawLng) && Math.abs(rawLat) <= 90 && Math.abs(rawLng) <= 180) {
+    const safeName = rawName || `${rawLat.toFixed(2)}, ${rawLng.toFixed(2)}`;
+    const cc = /^[A-Z]{2}$/.test(rawCc) ? rawCc : 'US';
+    const countryName = rawCountry || cc;
+    const safePlaceId = placeId || `custom-${rawLat.toFixed(3)}_${rawLng.toFixed(3)}`;
+    place = {
+      placeId: safePlaceId,
+      name: safeName,
+      formattedAddress: rawCountry ? `${safeName}, ${rawCountry}` : safeName,
+      position: { lat: rawLat, lng: rawLng },
+      viewport: null,
+      mapUri: buildOsmMapUri(rawLat, rawLng),
+      countryCode: cc,
+      countryName,
+      timeZone: rawTz || null,
+    };
+  } else if (placeId && placeId.startsWith('geo-')) {
+    const resolved = await resolveOpenPlaceById(placeId, lang);
+    if (!resolved.place) {
+      return res.status(resolved.status || 404).json({ error: resolved.error || 'Location not found.' });
     }
-    place = gmp.place;
-  } else if (placeId) {
-    const gmp = await resolvePlaceByIdViaGmp(placeId, sessionToken, lang, retryMaps);
-    if (!gmp.place) {
-      return res.status(gmp.status || 502).json({ error: gmp.error || 'Failed to resolve Place ID.' });
-    }
-    place = gmp.place;
+    place = resolved.place;
+  } else {
+    return res.status(400).json({ error: 'hubId, placeId, or lat/lng query parameters are required.' });
+  }
+
+  if (!meta) {
     const cc = (place.countryCode || 'US').toUpperCase();
     const cleanTag = place.name.replace(/\s+/g, '').toLowerCase();
     meta = {
@@ -1150,18 +1280,14 @@ app.get('/api/topics/location', async (req, res) => {
       hnQuery: place.name,
       region: 'CUSTOM',
     };
-  } else {
-    return res.status(400).json({ error: 'hubId or placeId query parameter is required.' });
   }
 
   const [deepTopics, weather] = await Promise.all([
     collectTopicsForHub(meta, place, lang, true),
-    fetchWeatherForCoords(place.position.lat, place.position.lng, lang),
+    fetchWeatherForCoords(place.position.lat, place.position.lng, lang, place.timeZone),
   ]);
 
-  if (!retryMaps) {
-    res.setHeader('Cache-Control', 'public, s-maxage=45, stale-while-revalidate=180');
-  }
+  res.setHeader('Cache-Control', 'public, s-maxage=45, stale-while-revalidate=180');
 
   return res.json({
     id: meta.id,
@@ -1171,7 +1297,7 @@ app.get('/api/topics/location', async (req, res) => {
       place.countryName || (lang === 'ko' ? meta.countryLabelKo : meta.countryLabelEn),
     countryCode: place.countryCode || meta.countryCode,
     formattedAddress: place.formattedAddress,
-    googleMapsUri: place.googleMapsUri,
+    mapUri: place.mapUri,
     position: place.position,
     viewport: place.viewport,
     region: meta.region,
@@ -1180,64 +1306,25 @@ app.get('/api/topics/location', async (req, res) => {
   });
 });
 
-// 3. Google Maps Places Autocomplete Proxy (Bilingual EN/KO)
+// 3. Key-Free Worldwide City & Country Search (Catalog + Open-Meteo Geocoding API)
 app.post('/api/places/autocomplete', async (req, res) => {
-  const apiKey = process.env.GOOGLE_MAPS_API_KEY;
-  if (!apiKey) {
-    return res.status(500).json({ error: 'Missing GOOGLE_MAPS_API_KEY on server.' });
-  }
-
   const lang = normLang(req.body?.lang);
   const input = typeof req.body?.input === 'string' ? req.body.input.trim() : '';
   if (input.length < 2 || input.length > 200) {
     return res.status(400).json({ error: 'Query must be between 2 and 200 characters.' });
   }
 
-  const sessionToken =
-    typeof req.body?.sessionToken === 'string' && req.body.sessionToken.length <= 128
-      ? req.body.sessionToken
-      : undefined;
-
   try {
-    const resp = await fetch('https://places.googleapis.com/v1/places:autocomplete', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Goog-Api-Key': apiKey,
-        'X-Goog-FieldMask':
-          'suggestions.placePrediction.placeId,suggestions.placePrediction.text.text,suggestions.placePrediction.structuredFormat',
-      },
-      body: JSON.stringify({
-        input,
-        languageCode: lang,
-        includedPrimaryTypes: ['locality', 'administrative_area_level_1', 'country'],
-        ...(sessionToken ? { sessionToken } : {}),
-      }),
-      signal: AbortSignal.timeout(5000),
-    });
-
-    const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) {
-      return res.status(resp.status).json({
-        error:
-          resp.status === 429
-            ? formatQuotaError(lang)
-            : data?.error?.message || `Autocomplete error (${resp.status})`,
-      });
-    }
-    return res.json(data);
+    const predictions = await searchOpenLocations(input, lang);
+    res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=900');
+    return res.json({ predictions });
   } catch {
-    return res.status(502).json({ error: 'Failed to reach Google Maps Autocomplete API.' });
+    return res.status(502).json({ error: 'Failed to reach location search service.' });
   }
 });
 
-// 4. Google Maps Geocoding v4 Proxy
+// 4. Key-Free Geocoding Endpoint (Open-Meteo Geocoding API)
 app.get('/api/geocode', async (req, res) => {
-  const apiKey = process.env.GOOGLE_MAPS_API_KEY;
-  if (!apiKey) {
-    return res.status(500).json({ error: 'Missing GOOGLE_MAPS_API_KEY on server.' });
-  }
-
   const lang = normLang(req.query?.lang);
   const address = typeof req.query?.address === 'string' ? req.query.address.trim() : '';
   if (!address || address.length > 300) {
@@ -1245,23 +1332,10 @@ app.get('/api/geocode', async (req, res) => {
   }
 
   try {
-    const u = new URL('https://geocode.googleapis.com/v4/geocode/address');
-    u.searchParams.set('address.addressLines', address);
-    u.searchParams.set('languageCode', lang);
-    const resp = await fetch(u, {
-      headers: {
-        'X-Goog-Api-Key': apiKey,
-        'X-Goog-FieldMask': 'results.placeId,results.formattedAddress,results.location,results.viewport',
-      },
-      signal: AbortSignal.timeout(5000),
-    });
-    const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) {
-      return res.status(resp.status).json({ error: data?.error?.message || `Geocoding error (${resp.status})` });
-    }
-    return res.json(data);
+    const results = await searchOpenLocations(address, lang);
+    return res.json({ results });
   } catch {
-    return res.status(502).json({ error: 'Failed to reach Google Maps Geocoding API.' });
+    return res.status(502).json({ error: 'Failed to reach location search service.' });
   }
 });
 

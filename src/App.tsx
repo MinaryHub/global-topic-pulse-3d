@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { APIProvider } from '@vis.gl/react-google-maps';
 import {
   AlertTriangle,
   Compass,
@@ -17,6 +16,7 @@ import { MapTrendPopover } from './components/TopicDetailDrawer';
 import { VersionModal } from './components/VersionModal';
 import { CATEGORY_THEME, UI_COPY } from './i18n';
 import type {
+  AutocompletePrediction,
   GlobalHub,
   Lang,
   MonotoneTheme,
@@ -41,9 +41,6 @@ const REGION_CENTERS: Array<{ id: RegionGroup; center?: { lat: number; lng: numb
 const CATEGORY_KEYS: CategoryFilter[] = ['ALL', 'BREAKING', 'SNS', 'TECH', 'ECONOMY', 'CULTURE'];
 
 export default function App() {
-  const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
-  const mapId = import.meta.env.VITE_GOOGLE_MAPS_MAP_ID || 'DEMO_MAP_ID';
-
   // English is the default language; support ?lang=ko URL override
   const [lang, setLang] = useState<Lang>(() => {
     const param = new URLSearchParams(window.location.search).get('lang');
@@ -86,12 +83,6 @@ export default function App() {
         : 'PULSE 3D — Real-Time Global Trends 3D Map';
   }, [lang]);
 
-  useEffect(() => {
-    (window as unknown as { gm_authFailure?: () => void }).gm_authFailure = () => {
-      setAlertMessage(UI_COPY[lang].authFailure);
-    };
-  }, [lang]);
-
   const triggerCamera = useCallback((preset: CameraPreset, target?: { lat: number; lng: number }) => {
     setIsOrbiting(false);
     setCameraCommand((prev) => ({
@@ -101,45 +92,36 @@ export default function App() {
     }));
   }, []);
 
-  const loadPulse = useCallback(
-    async (activeLang: Lang, opts?: { manual?: boolean; retryMaps?: boolean }) => {
-      setLoadingPulse(true);
-      try {
-        const qs = new URLSearchParams({ lang: activeLang });
-        if (opts?.manual) qs.set('refresh', '1');
-        if (opts?.retryMaps) qs.set('retryMaps', '1');
+  const loadPulse = useCallback(async (activeLang: Lang, opts?: { manual?: boolean }) => {
+    setLoadingPulse(true);
+    try {
+      const qs = new URLSearchParams({ lang: activeLang });
+      if (opts?.manual) qs.set('refresh', '1');
 
-        const resp = await fetch(`/api/topics/pulse?${qs.toString()}`);
-        const data: PulseResponse & { error?: string } = await resp.json().catch(() => ({
-          version: __APP_VERSION__,
-          lang: activeLang,
-          updatedAt: new Date().toISOString(),
-          hubs: [],
-          arcs: [],
-          globalSnsTags: [],
-          error: UI_COPY[activeLang].networkError,
-        }));
+      const resp = await fetch(`/api/topics/pulse?${qs.toString()}`);
+      const data: PulseResponse & { error?: string } = await resp.json().catch(() => ({
+        version: __APP_VERSION__,
+        lang: activeLang,
+        updatedAt: new Date().toISOString(),
+        hubs: [],
+        arcs: [],
+        globalSnsTags: [],
+        error: UI_COPY[activeLang].networkError,
+      }));
 
-        if (!resp.ok) {
-          setAlertMessage(data.mapsError || data.error || `Error (${resp.status})`);
-          return;
-        }
-
-        if (data.mapsError) {
-          setAlertMessage(data.mapsError);
-        } else if (opts?.retryMaps) {
-          setAlertMessage(null);
-        }
-
-        setPulse(data);
-      } catch {
-        setAlertMessage(UI_COPY[activeLang].networkError);
-      } finally {
-        setLoadingPulse(false);
+      if (!resp.ok) {
+        setAlertMessage(data.error || `Error (${resp.status})`);
+        return;
       }
-    },
-    []
-  );
+
+      setAlertMessage(null);
+      setPulse(data);
+    } catch {
+      setAlertMessage(UI_COPY[activeLang].networkError);
+    } finally {
+      setLoadingPulse(false);
+    }
+  }, []);
 
   useEffect(() => {
     void loadPulse(lang);
@@ -161,6 +143,12 @@ export default function App() {
         const qs = new URLSearchParams({ lang });
         if (hub.id.startsWith('custom-')) {
           qs.set('placeId', hub.placeId);
+          qs.set('name', hub.name);
+          qs.set('lat', String(hub.position.lat));
+          qs.set('lng', String(hub.position.lng));
+          qs.set('cc', hub.countryCode);
+          qs.set('country', hub.countryName);
+          if (hub.weather?.timeZoneId) qs.set('tz', hub.weather.timeZoneId);
         } else {
           qs.set('hubId', hub.id);
         }
@@ -186,16 +174,25 @@ export default function App() {
   }, [lang]);
 
   const handleSelectSearchedPlace = useCallback(
-    async (placeId: string, label: string, sessionToken: string) => {
+    async (pred: AutocompletePrediction) => {
       setLoadingDetail(true);
       try {
-        const qs = new URLSearchParams({ placeId, sessionToken, lang });
+        const qs = new URLSearchParams({
+          placeId: pred.placeId,
+          name: pred.mainText,
+          lat: String(pred.position.lat),
+          lng: String(pred.position.lng),
+          cc: pred.countryCode,
+          country: pred.countryName,
+          tz: pred.timeZone || '',
+          lang,
+        });
         const resp = await fetch(`/api/topics/location?${qs.toString()}`);
         const detail: GlobalHub & { error?: string } = await resp
           .json()
           .catch(() => ({} as GlobalHub & { error?: string }));
         if (!resp.ok || !detail?.position) {
-          setAlertMessage(detail?.error || `Could not load trends for '${label}'.`);
+          setAlertMessage(detail?.error || `Could not load trends for '${pred.fullText}'.`);
           return;
         }
         setCustomHubs((prev) => [detail, ...prev.filter((h) => h.placeId !== detail.placeId)]);
@@ -240,53 +237,39 @@ export default function App() {
 
   return (
     <div className={`app-shell theme-${monotoneTheme.toLowerCase()}`}>
-      {(!apiKey || alertMessage) && (
+      {alertMessage && (
         <div role="alert" className="maps-alert-banner">
           <AlertTriangle size={15} />
-          <span>{!apiKey ? copy.missingKey : alertMessage}</span>
-          {apiKey && (
-            <div className="alert-actions">
-              <button
-                type="button"
-                onClick={() => void loadPulse(lang, { manual: true, retryMaps: true })}
-                className="alert-btn"
-              >
-                {copy.retry}
-              </button>
-              <button type="button" onClick={() => setAlertMessage(null)} className="alert-btn">
-                {copy.dismiss}
-              </button>
-            </div>
-          )}
+          <span>{alertMessage}</span>
+          <div className="alert-actions">
+            <button
+              type="button"
+              onClick={() => void loadPulse(lang, { manual: true })}
+              className="alert-btn"
+            >
+              {copy.retry}
+            </button>
+            <button type="button" onClick={() => setAlertMessage(null)} className="alert-btn">
+              {copy.dismiss}
+            </button>
+          </div>
         </div>
       )}
 
-      {/* Full-Viewport Simple-Tone 3D Globe (Default) / 2D Map Stage + Colorful Trends */}
-      {apiKey ? (
-        <APIProvider
-          key={`gmp-${lang}`}
-          apiKey={apiKey}
-          language={lang}
-          region={lang === 'ko' ? 'KR' : 'US'}
-        >
-          <Globe3DView
-            hubs={filteredHubs}
-            arcs={pulse?.arcs ?? []}
-            selectedHub={selectedHub}
-            onSelectHub={(hub) => void inspectHubOnMap(hub, 'REGIONAL')}
-            mapId={mapId}
-            viewMode={viewMode}
-            monotoneTheme={monotoneTheme}
-            lang={lang}
-            onViewModeFallback={handleViewModeFallback}
-            showArcs={showArcs}
-            isOrbiting={isOrbiting}
-            cameraCommand={cameraCommand}
-          />
-        </APIProvider>
-      ) : (
-        <div className="map-stage" />
-      )}
+      {/* Full-Viewport Standalone Key-Free 3D WebGL Globe (Default) / 2D Vector Map + Colorful Trends */}
+      <Globe3DView
+        hubs={filteredHubs}
+        arcs={pulse?.arcs ?? []}
+        selectedHub={selectedHub}
+        onSelectHub={(hub) => void inspectHubOnMap(hub, 'REGIONAL')}
+        viewMode={viewMode}
+        monotoneTheme={monotoneTheme}
+        lang={lang}
+        onViewModeFallback={handleViewModeFallback}
+        showArcs={showArcs}
+        isOrbiting={isOrbiting}
+        cameraCommand={cameraCommand}
+      />
 
       {/* Minimal Floating Top Command Capsule (No Side Menus) */}
       <header className="floating-top-hud">
@@ -313,7 +296,7 @@ export default function App() {
 
         <CitySearchBar
           lang={lang}
-          onSelectPlaceId={handleSelectSearchedPlace}
+          onSelectPlace={(pred) => void handleSelectSearchedPlace(pred)}
           onError={(msg) => setAlertMessage(msg)}
         />
 
@@ -480,19 +463,13 @@ export default function App() {
         </div>
 
         <div className="dock-legal">
+          <span>{copy.openDataCredit}</span>
           <a
-            href="https://maps.google.com/help/terms_maps/?utm_campaign=gmp_git_agentskills_v1"
+            href="https://github.com/MinaryHub/global-topic-pulse-3d"
             target="_blank"
             rel="noopener noreferrer"
           >
-            {copy.terms}
-          </a>
-          <a
-            href="https://policies.google.com/privacy?utm_campaign=gmp_git_agentskills_v1"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {copy.privacy}
+            GitHub
           </a>
         </div>
       </footer>
