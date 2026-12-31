@@ -7,7 +7,19 @@ const pkg = JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url
 export default defineConfig({
   plugins: [react()],
   define: {
-    __APP_VERSION__: JSON.stringify(pkg.version || '1.1.0'),
+    __APP_VERSION__: JSON.stringify(pkg.version || '2.2.0'),
+  },
+  build: {
+    chunkSizeWarningLimit: 900,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'three-core': ['three'],
+          'atlas-50m': ['world-atlas/countries-50m.json', 'topojson-client', 'd3-geo'],
+          'react-vendor': ['react', 'react-dom', 'lucide-react'],
+        },
+      },
+    },
   },
   server: {
     proxy: {

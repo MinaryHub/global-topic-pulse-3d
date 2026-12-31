@@ -210,6 +210,11 @@ export interface EngineTelemetryInfo {
   freshTtlSec: number;
   swrTtlSec: number;
   optionalPlugins?: string[];
+  collectorMode?: string;
+  bgCyclesCompleted?: number;
+  deepCachedHubs?: number;
+  compressedSnapKb?: number | null;
+  mapResolution?: string;
 }
 
 export interface GlobalSourceStat {

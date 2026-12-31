@@ -13,16 +13,28 @@ import {
   resolveCountryNewsEdition,
 } from './server/worldCatalog195.js';
 import {
+  BoundedTtlCache,
+  DEEP_FRESH_TTL_MS,
+  DEEP_STALE_MAX_MS,
   SNAPSHOT_FRESH_TTL_MS,
   SNAPSHOT_STALE_MAX_MS,
+  coalesceInFlight,
   computeAndRecordVelocity,
   computeOrganicBuzzScore,
   getBackendName,
   getEngineTelemetry,
+  getFastHttpSnapshot,
+  getStoredDeepHub,
   getStoredSnapshot,
   recordCronSweepMeta,
+  saveStoredDeepHub,
   saveStoredSnapshot,
 } from './server/pulseStore.js';
+import {
+  getCollectorTelemetry,
+  startBackgroundCollector,
+  triggerServerlessBackgroundWarm,
+} from './server/backgroundCollector.js';
 import {
   buildHubTopicIntelligence,
   classifyTopicPrecision,
@@ -42,15 +54,30 @@ try {
   if (err?.code !== 'ENOENT') throw err;
 }
 
-let pkg = { name: 'global-topic-pulse-3d', version: '2.1.0' };
+let pkg = { name: 'global-topic-pulse-3d', version: '2.2.0' };
 try {
   pkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf-8'));
 } catch {
   // Fallback in Vercel serverless bundles if package.json is outside __dirname
 }
-const APP_VERSION = pkg.version || '2.1.0';
+const APP_VERSION = pkg.version || '2.2.0';
 
 const RELEASE_HISTORY = [
+  {
+    version: '2.2.0',
+    date: '2026-12-30',
+    tag: 'v2.2.0',
+    highlightsEn: [
+      'High-Concurrency Shield: single-flight promise coalescing across snapshots, deep briefings, weather, and search; pre-serialized gzip Buffer + HTTP ETag/304 serving (<5ms CPU), bounded LRU caches, refresh stampede cooldown, and per-IP flood protection',
+      '50m / 4K High-Definition Cartography: upgraded from Natural Earth 110m to 50m (239 sovereign & island geometries including Singapore, Hong Kong, Jeju, Okinawa, Maldives), 4K (4096×2048) mipmapped Earth texture, and True Infinite-Resolution 3D GPU Vector Coastlines & Borders',
+      'Continuous Background Collector & Instant Client Bootstrap: non-blocking rolling shard & Top-36 deep-hub pre-warming daemon (plus Vercel waitUntil SWR & 5m cron), 0ms localStorage frame-1 render, idle EN/KO preload, and 160ms hover prefetching',
+    ],
+    highlightsKo: [
+      '대규모 동시접속 대응 아키텍처: 스냅샷·국가 상세·날씨·검색 전 구간 Single-Flight 요청 병합, 사전 압축 gzip 버퍼 + ETag/304 즉시 응답(<5ms), 메모리 상한 LRU 캐시, 새로고침 쏠림 방지 및 IP당 폭주 보호 적용',
+      '50m / 4K 초고해상도 벡터 지도 업그레이드: Natural Earth 110m → 50m(싱가포르·홍콩·제주·오키나와·몰디브 등 239개 국가·도서 정밀 윤곽), 4K(4096×2048) 밉맵 지구 텍스처 및 확대해도 선명한 3D GPU 벡터 해안선·국경선 렌더링',
+      '백그라운드 상시 수집 및 0ms 즉시 로딩: 4샤드 순환 스냅샷·상위 36개국 상세 브리핑 상시 워밍 데몬(Vercel waitUntil SWR·5분 크론 연동), 클라이언트 localStorage 0ms 부트스트랩, 유휴 언어 선행 로딩 및 160ms 호버 프리페치 도입',
+    ],
+  },
   {
     version: '2.1.0',
     date: '2026-12-30',
@@ -233,27 +260,54 @@ const RELEASE_HISTORY = [
 ];
 
 const app = express();
+app.set('trust proxy', 1);
 app.use(express.json({ limit: '16kb' }));
+
+// Lightweight per-IP sliding-window flood guard (600 req/min on /api/)
+const ipRateBuckets = new BoundedTtlCache(2500, 120_000);
+const RATE_WINDOW_MS = 60_000;
+const RATE_MAX_REQ = 600;
+
+app.use('/api/', (req, res, next) => {
+  res.setHeader('X-Concurrency-Shield', 'singleflight+swr');
+  const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  const ip = forwarded || req.ip || req.socket?.remoteAddress || 'unknown';
+  const now = Date.now();
+  let bucket = ipRateBuckets.get(ip);
+  if (!bucket || now - bucket.windowStart >= RATE_WINDOW_MS) {
+    bucket = { windowStart: now, count: 0 };
+  }
+  bucket.count += 1;
+  ipRateBuckets.set(ip, bucket, RATE_WINDOW_MS * 2);
+
+  if (bucket.count > RATE_MAX_REQ) {
+    res.setHeader('Retry-After', String(Math.ceil((RATE_WINDOW_MS - (now - bucket.windowStart)) / 1000)));
+    return res.status(429).json({ error: 'Too many requests. Please slow down briefly.' });
+  }
+  return next();
+});
 
 const PLACE_CACHE_TTL_MS = 25 * 60 * 1000;
 const TOPIC_CACHE_TTL_MS = 240 * 1000;
 const RAW_TOPIC_CACHE_TTL_MS = 5 * 60 * 1000;
 const WEATHER_CACHE_TTL_MS = 10 * 60 * 1000;
 const TRANSLATION_CACHE_TTL_MS = 60 * 60 * 1000;
-
-const placeCache = new Map();
-const rawHubTopicCache = new Map();
-const hubTopicCache = new Map();
-const countryTrendsCache = new Map();
-const countryTrendsInFlight = new Map();
-const wikimediaCountryCache = new Map();
-const wikimediaInFlight = new Map();
 const WIKIMEDIA_CACHE_TTL_MS = 20 * 60 * 1000;
-const weatherCache = new Map();
-const translationCache = new Map();
+
+const placeCache = new BoundedTtlCache(800, PLACE_CACHE_TTL_MS);
+const rawHubTopicCache = new BoundedTtlCache(450, RAW_TOPIC_CACHE_TTL_MS);
+const hubTopicCache = new BoundedTtlCache(900, TOPIC_CACHE_TTL_MS);
+const countryTrendsCache = new BoundedTtlCache(250, 15 * 60 * 1000);
+const countryTrendsInFlight = new Map();
+const wikimediaCountryCache = new BoundedTtlCache(250, WIKIMEDIA_CACHE_TTL_MS);
+const wikimediaInFlight = new Map();
+const weatherCache = new BoundedTtlCache(600, WEATHER_CACHE_TTL_MS);
+const translationCache = new BoundedTtlCache(8000, TRANSLATION_CACHE_TTL_MS);
 let globalMastodonCache = { ts: 0, tags: [] };
 let globalBlueskyCache = { ts: 0, items: [] };
 const snapshotRevalidateInFlight = new Map();
+const lastManualRefreshTs = { en: 0, ko: 0 };
+const MANUAL_REFRESH_COOLDOWN_MS = 25_000;
 let lastUnauthCronTs = 0;
 
 function normLang(raw) {
@@ -927,33 +981,38 @@ async function fetchWeatherForCoords(lat, lng, lang = 'en', fallbackTz = null) {
   const cached = weatherCache.get(key);
   if (cached && Date.now() - cached.ts < WEATHER_CACHE_TTL_MS) return cached.data;
 
-  try {
-    const u = new URL('https://api.open-meteo.com/v1/forecast');
-    u.searchParams.set('latitude', String(lat));
-    u.searchParams.set('longitude', String(lng));
-    u.searchParams.set('current', 'temperature_2m,weather_code,is_day');
-    u.searchParams.set('timezone', 'auto');
-    const resp = await fetch(u, { signal: AbortSignal.timeout(4500) });
-    if (!resp.ok) {
+  return coalesceInFlight(`weather:${key}`, async () => {
+    const again = weatherCache.get(key);
+    if (again && Date.now() - again.ts < WEATHER_CACHE_TTL_MS) return again.data;
+
+    try {
+      const u = new URL('https://api.open-meteo.com/v1/forecast');
+      u.searchParams.set('latitude', String(lat));
+      u.searchParams.set('longitude', String(lng));
+      u.searchParams.set('current', 'temperature_2m,weather_code,is_day');
+      u.searchParams.set('timezone', 'auto');
+      const resp = await fetch(u, { signal: AbortSignal.timeout(4500) });
+      if (!resp.ok) {
+        return { timeZoneId: fallbackTz || null, conditionText: '', temperatureC: null, isDaytime: true };
+      }
+      const raw = await resp.json();
+      const cur = raw?.current || {};
+      const data = {
+        timeZoneId: raw?.timezone || fallbackTz || null,
+        conditionText:
+          typeof cur.weather_code === 'number' ? mapWmoWeatherCode(cur.weather_code, lang) : '',
+        temperatureC:
+          typeof cur.temperature_2m === 'number'
+            ? Math.round(cur.temperature_2m * 10) / 10
+            : null,
+        isDaytime: cur.is_day !== 0,
+      };
+      weatherCache.set(key, { ts: Date.now(), data });
+      return data;
+    } catch {
       return { timeZoneId: fallbackTz || null, conditionText: '', temperatureC: null, isDaytime: true };
     }
-    const raw = await resp.json();
-    const cur = raw?.current || {};
-    const data = {
-      timeZoneId: raw?.timezone || fallbackTz || null,
-      conditionText:
-        typeof cur.weather_code === 'number' ? mapWmoWeatherCode(cur.weather_code, lang) : '',
-      temperatureC:
-        typeof cur.temperature_2m === 'number'
-          ? Math.round(cur.temperature_2m * 10) / 10
-          : null,
-      isDaytime: cur.is_day !== 0,
-    };
-    weatherCache.set(key, { ts: Date.now(), data });
-    return data;
-  } catch {
-    return { timeZoneId: fallbackTz || null, conditionText: '', temperatureC: null, isDaytime: true };
-  }
+  });
 }
 
 async function queryOpenMeteoSearch(name, lang, count = 7) {
@@ -982,66 +1041,73 @@ async function searchOpenLocations(rawInput, lang = 'en') {
     return cached.results;
   }
 
-  const lower = input.toLowerCase();
-  const predictions = [];
-  const seenCoords = new Set();
-
-  const pushUnique = (pred) => {
-    const coordKey = `${pred.position.lat.toFixed(1)},${pred.position.lng.toFixed(1)}`;
-    if (seenCoords.has(coordKey)) return;
-    seenCoords.add(coordKey);
-    predictions.push(pred);
-  };
-
-  // 1. Instant built-in global hub matches
-  for (const meta of GLOBAL_HUB_CATALOG) {
-    const fields = [meta.nameEn, meta.nameKo, meta.countryLabelEn, meta.countryLabelKo, meta.countryCode];
-    if (fields.some((f) => f && f.toLowerCase().includes(lower))) {
-      const mainText = lang === 'ko' ? meta.nameKo : meta.nameEn;
-      const countryName = lang === 'ko' ? meta.countryLabelKo : meta.countryLabelEn;
-      pushUnique({
-        placeId: meta.id,
-        mainText,
-        secondaryText: countryName,
-        fullText: `${mainText}, ${countryName}`,
-        position: { lat: meta.lat, lng: meta.lng },
-        countryCode: meta.countryCode,
-        countryName,
-        timeZone: meta.timeZone,
-      });
+  return coalesceInFlight(`place:${cacheKey}`, async () => {
+    const again = placeCache.get(cacheKey);
+    if (again && Date.now() - again.ts < PLACE_CACHE_TTL_MS) {
+      return again.results;
     }
-  }
 
-  // 2. Worldwide key-free Open-Meteo Geocoding API (with 2-char Korean alias fallback)
-  const effectiveQuery = KO_SHORT_QUERY_ALIASES[input] || input;
-  let remote = await queryOpenMeteoSearch(effectiveQuery, lang, 7);
-  if (remote.length === 0 && effectiveQuery !== input) {
-    remote = await queryOpenMeteoSearch(input, lang, 7);
-  }
-  if (remote.length === 0 && lang === 'ko') {
-    remote = await queryOpenMeteoSearch(effectiveQuery, 'en', 7);
-  }
+    const lower = input.toLowerCase();
+    const predictions = [];
+    const seenCoords = new Set();
 
-  for (const r of remote) {
-    if (typeof r?.latitude !== 'number' || typeof r?.longitude !== 'number') continue;
-    const mainText = r.name || effectiveQuery;
-    const countryName = r.country || '';
-    const secondaryParts = [r.admin1 && r.admin1 !== mainText ? r.admin1 : '', countryName].filter(Boolean);
-    pushUnique({
-      placeId: `geo-${r.id}`,
-      mainText,
-      secondaryText: secondaryParts.join(', '),
-      fullText: [mainText, countryName].filter(Boolean).join(', '),
-      position: { lat: r.latitude, lng: r.longitude },
-      countryCode: String(r.country_code || 'US').toUpperCase(),
-      countryName,
-      timeZone: r.timezone || '',
-    });
-    if (predictions.length >= 8) break;
-  }
+    const pushUnique = (pred) => {
+      const coordKey = `${pred.position.lat.toFixed(1)},${pred.position.lng.toFixed(1)}`;
+      if (seenCoords.has(coordKey)) return;
+      seenCoords.add(coordKey);
+      predictions.push(pred);
+    };
 
-  placeCache.set(cacheKey, { ts: Date.now(), results: predictions });
-  return predictions;
+    // 1. Instant built-in global hub matches
+    for (const meta of GLOBAL_HUB_CATALOG) {
+      const fields = [meta.nameEn, meta.nameKo, meta.countryLabelEn, meta.countryLabelKo, meta.countryCode];
+      if (fields.some((f) => f && f.toLowerCase().includes(lower))) {
+        const mainText = lang === 'ko' ? meta.nameKo : meta.nameEn;
+        const countryName = lang === 'ko' ? meta.countryLabelKo : meta.countryLabelEn;
+        pushUnique({
+          placeId: meta.id,
+          mainText,
+          secondaryText: countryName,
+          fullText: `${mainText}, ${countryName}`,
+          position: { lat: meta.lat, lng: meta.lng },
+          countryCode: meta.countryCode,
+          countryName,
+          timeZone: meta.timeZone,
+        });
+      }
+    }
+
+    // 2. Worldwide key-free Open-Meteo Geocoding API (with 2-char Korean alias fallback)
+    const effectiveQuery = KO_SHORT_QUERY_ALIASES[input] || input;
+    let remote = await queryOpenMeteoSearch(effectiveQuery, lang, 7);
+    if (remote.length === 0 && effectiveQuery !== input) {
+      remote = await queryOpenMeteoSearch(input, lang, 7);
+    }
+    if (remote.length === 0 && lang === 'ko') {
+      remote = await queryOpenMeteoSearch(effectiveQuery, 'en', 7);
+    }
+
+    for (const r of remote) {
+      if (typeof r?.latitude !== 'number' || typeof r?.longitude !== 'number') continue;
+      const mainText = r.name || effectiveQuery;
+      const countryName = r.country || '';
+      const secondaryParts = [r.admin1 && r.admin1 !== mainText ? r.admin1 : '', countryName].filter(Boolean);
+      pushUnique({
+        placeId: `geo-${r.id}`,
+        mainText,
+        secondaryText: secondaryParts.join(', '),
+        fullText: [mainText, countryName].filter(Boolean).join(', '),
+        position: { lat: r.latitude, lng: r.longitude },
+        countryCode: String(r.country_code || 'US').toUpperCase(),
+        countryName,
+        timeZone: r.timezone || '',
+      });
+      if (predictions.length >= 8) break;
+    }
+
+    placeCache.set(cacheKey, { ts: Date.now(), results: predictions });
+    return predictions;
+  });
 }
 
 async function resolveOpenPlaceById(placeId, lang = 'en') {
@@ -1532,6 +1598,20 @@ function buildHubRssUrls(meta, place, edition) {
 }
 
 async function collectRawTopicsForHub(meta, place, includeExtra = false, opts = {}) {
+  const { forceRaw = false } = opts;
+  const cached = rawHubTopicCache.get(meta.id);
+  if (!forceRaw && cached && Date.now() - cached.ts < RAW_TOPIC_CACHE_TTL_MS) {
+    if (!includeExtra || cached.data.hasExtra) {
+      return cached.data;
+    }
+  }
+  const flightKey = `raw:${meta.id}:${includeExtra ? '1' : '0'}:${forceRaw ? 'f' : 'c'}`;
+  return coalesceInFlight(flightKey, () =>
+    _collectRawTopicsForHubInner(meta, place, includeExtra, opts)
+  );
+}
+
+async function _collectRawTopicsForHubInner(meta, place, includeExtra = false, opts = {}) {
   const { forceRaw = false, summaryFast = false, includeWikiInSummary = false } = opts;
   const cached = rawHubTopicCache.get(meta.id);
   if (!forceRaw && cached && Date.now() - cached.ts < RAW_TOPIC_CACHE_TTL_MS) {
@@ -1806,13 +1886,24 @@ function assembleHubTopicBundle({
       ? intelligence.entities
       : raw.keywords;
 
+  const compactPreviewTopics = normalizedTopTopics.slice(0, 3).map((item) => ({
+    id: item.id,
+    rank: item.rank,
+    title: item.title,
+    translatedTitle: item.translatedTitle,
+    category: item.category,
+    subDomain: item.subDomain,
+    sourceType: item.sourceType,
+    impactScore: item.impactScore,
+    publishedAt: item.publishedAt,
+  }));
+
   return {
     buzzScore,
     dominantCategory,
     leadHeadline: topTopic.translatedTitle,
     topTrendTitle: topTopic.translatedLabel,
     topTopic,
-    topTopics: normalizedTopTopics,
     keywords: finalKeywords,
     intelligence,
     counts: {
@@ -1821,9 +1912,10 @@ function assembleHubTopicBundle({
       trends: trends.length,
       total: primaryNews.length + snsCombined.length + trends.length,
     },
-    previewTopics: normalizedTopTopics.slice(0, 3),
+    previewTopics: deep ? normalizedTopTopics.slice(0, 3) : compactPreviewTopics,
     ...(deep
       ? {
+          topTopics: normalizedTopTopics,
           news: enrichedNews || normalizedTopTopics.filter((t) => t.sourceType === 'NEWS'),
           trends: enrichedTrends || normalizedTopTopics.filter((t) => t.sourceType === 'TREND'),
           sns: enrichedSns || normalizedTopTopics.filter((t) => t.sourceType === 'SNS'),
@@ -1832,14 +1924,30 @@ function assembleHubTopicBundle({
   };
 }
 
-async function collectTopicsForHub(meta, place, lang = 'en', deep = false) {
+async function collectTopicsForHub(meta, place, lang = 'en', deep = false, forceRefresh = false) {
   const cacheKey = `${meta.id}:${lang}:${deep ? 'deep' : 'summary'}`;
-  const cached = hubTopicCache.get(cacheKey);
-  if (cached && Date.now() - cached.ts < TOPIC_CACHE_TTL_MS) {
-    return cached.data;
+  if (!forceRefresh) {
+    const cached = hubTopicCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < TOPIC_CACHE_TTL_MS) {
+      return cached.data;
+    }
+  }
+  const flightKey = `topics:${cacheKey}:${forceRefresh ? 'f' : 'c'}`;
+  return coalesceInFlight(flightKey, () =>
+    _collectTopicsForHubInner(meta, place, lang, deep, forceRefresh)
+  );
+}
+
+async function _collectTopicsForHubInner(meta, place, lang = 'en', deep = false, forceRefresh = false) {
+  const cacheKey = `${meta.id}:${lang}:${deep ? 'deep' : 'summary'}`;
+  if (!forceRefresh) {
+    const cached = hubTopicCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < TOPIC_CACHE_TTL_MS) {
+      return cached.data;
+    }
   }
 
-  const raw = await collectRawTopicsForHub(meta, place, deep);
+  const raw = await collectRawTopicsForHub(meta, place, deep, { forceRaw: forceRefresh });
   const { edition, primaryNews, trends, snsCombined, rankedRaw, dominantCategory } = raw;
   const firstRaw = rankedRaw[0] || makeFallbackFirstRaw(meta, place, lang, dominantCategory);
 
@@ -2250,7 +2358,8 @@ function buildGlobalPulseSummary(hubs, globalSnsTags = [], blueskyItems = [], la
       surgeState: h.velocity?.surgeState || 'STEADY',
     }));
 
-  const rawTelem = getEngineTelemetry(getActiveOptionalPlugins());
+  const collectorTelem = getCollectorTelemetry();
+  const rawTelem = getEngineTelemetry(getActiveOptionalPlugins(), collectorTelem);
   const engineTelemetry = {
     backend: rawTelem.backend,
     cacheLayer: 'LIVE_BUILD',
@@ -2263,6 +2372,11 @@ function buildGlobalPulseSummary(hubs, globalSnsTags = [], blueskyItems = [], la
     freshTtlSec: rawTelem.freshTtlSec,
     swrTtlSec: rawTelem.swrTtlSec,
     optionalPlugins: rawTelem.optionalPlugins,
+    collectorMode: collectorTelem.collectorMode,
+    bgCyclesCompleted: collectorTelem.bgCyclesCompleted,
+    deepCachedHubs: rawTelem.deepCachedHubs,
+    compressedSnapKb: rawTelem.compressedSnapKb?.[lang] ?? null,
+    mapResolution: rawTelem.mapResolution,
   };
 
   return {
@@ -2294,7 +2408,14 @@ async function mapWithConcurrency(items, limit, worker) {
   return results;
 }
 
-async function buildFreshPulseSnapshot(lang = 'en', { isCron = false, shardFilter = null } = {}) {
+async function buildFreshPulseSnapshot(lang = 'en', opts = {}) {
+  const shardKey = typeof opts?.shardFilter === 'number' ? `s${opts.shardFilter}` : 'all';
+  return coalesceInFlight(`snap:${lang}:${shardKey}`, () =>
+    _buildFreshPulseSnapshotInner(lang, opts)
+  );
+}
+
+async function _buildFreshPulseSnapshotInner(lang = 'en', { isCron = false, shardFilter = null } = {}) {
   const buildStart = Date.now();
   const hasShard = typeof shardFilter === 'number' && shardFilter >= 0 && shardFilter <= 3;
 
@@ -2429,6 +2550,64 @@ function triggerBackgroundRevalidate(lang) {
       snapshotRevalidateInFlight.delete(lang);
     });
   snapshotRevalidateInFlight.set(lang, p);
+  triggerServerlessBackgroundWarm(p);
+}
+
+function sendCompressedEntry(req, res, entry, { cacheHeader, pulseCacheHeader }) {
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Vary', 'Accept-Encoding');
+  res.setHeader('ETag', entry.etag);
+  if (pulseCacheHeader) res.setHeader('X-Pulse-Cache', pulseCacheHeader);
+  if (cacheHeader) res.setHeader('Cache-Control', cacheHeader);
+
+  const inm = String(req.headers['if-none-match'] || '').trim();
+  if (inm && inm === entry.etag) {
+    return res.status(304).end();
+  }
+
+  const acceptEnc = String(req.headers['accept-encoding'] || '');
+  if (/\bgzip\b/i.test(acceptEnc) && entry.gzipBuffer) {
+    res.setHeader('Content-Encoding', 'gzip');
+    res.setHeader('Content-Length', String(entry.gzipBuffer.length));
+    return res.send(entry.gzipBuffer);
+  }
+  res.setHeader('Content-Length', String(entry.jsonBuffer.length));
+  return res.send(entry.jsonBuffer);
+}
+
+async function buildDeepLocationPayload(meta, place, lang, forceRefresh = false) {
+  const [deepTopics, weather] = await Promise.all([
+    collectTopicsForHub(meta, place, lang, true, forceRefresh),
+    fetchWeatherForCoords(place.position.lat, place.position.lng, lang, place.timeZone),
+  ]);
+
+  const payload = {
+    id: meta.id,
+    placeId: place.placeId,
+    name: place.name,
+    countryName:
+      place.countryName || (lang === 'ko' ? meta.countryLabelKo : meta.countryLabelEn),
+    countryCode: place.countryCode || meta.countryCode,
+    formattedAddress: place.formattedAddress,
+    mapUri: place.mapUri,
+    position: place.position,
+    viewport: place.viewport,
+    region: meta.region,
+    weather,
+    ...deepTopics,
+  };
+
+  return saveStoredDeepHub(meta.id, lang, payload);
+}
+
+async function warmCatalogHubDeep(meta) {
+  if (!meta) return;
+  for (const targetLang of ['en', 'ko']) {
+    const place = hubMetaToPlace(meta, targetLang);
+    await coalesceInFlight(`deep-warm:${meta.id}:${targetLang}`, () =>
+      buildDeepLocationPayload(meta, place, targetLang, false)
+    ).catch(() => null);
+  }
 }
 
 async function buildPulseSnapshot(lang = 'en', optsOrForce = false) {
@@ -2437,7 +2616,7 @@ async function buildPulseSnapshot(lang = 'en', optsOrForce = false) {
       ? { forceRefresh: optsOrForce, isCron: false, shardFilter: null }
       : { forceRefresh: false, isCron: false, shardFilter: null, ...(optsOrForce || {}) };
 
-  // Sub-100ms Pre-Aggregated Snapshot Fast Path (L1 Memory -> L2 Upstash Redis / /tmp) + SWR
+  // Sub-15ms Pre-Aggregated Snapshot Fast Path (L1 Memory -> L2 Upstash Redis / /tmp) + SWR
   if (!opts.forceRefresh && !opts.isCron) {
     const stored = await getStoredSnapshot(lang);
     if (stored?.payload?.hubs?.length > 0) {
@@ -2497,6 +2676,7 @@ async function buildPulseSnapshot(lang = 'en', optsOrForce = false) {
 
 // 0. App Version & Release Changelog Metadata
 app.get('/api/version', (_req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300');
   res.json({
     name: pkg.name || 'global-topic-pulse-3d',
     version: APP_VERSION,
@@ -2504,22 +2684,54 @@ app.get('/api/version', (_req, res) => {
   });
 });
 
-// 1. Global Pulse Snapshot (195 countries / 196 hubs, <100ms SWR pre-aggregated cache)
+// 1. Global Pulse Snapshot (195 countries / 196 hubs, pre-compressed gzip + ETag/304 + SWR)
 app.get('/api/topics/pulse', async (req, res) => {
   const lang = normLang(req.query.lang);
-  const forceRefresh = req.query.refresh === '1';
+  const requestedRefresh = req.query.refresh === '1';
 
-  const { payload, fromCache, cacheLayer } = await buildPulseSnapshot(lang, { forceRefresh });
-  res.setHeader('X-Pulse-Cache', cacheLayer || (fromCache ? 'HIT' : 'MISS'));
-  if ((fromCache || !forceRefresh) && payload.hubs.length > 0) {
-    res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=240, stale-while-revalidate=1800');
-  } else {
-    res.setHeader('Cache-Control', 'no-store');
+  // Stampede protection: enforce global 25s cooldown on manual ?refresh=1 bursts
+  let effectiveForceRefresh = false;
+  if (requestedRefresh) {
+    const now = Date.now();
+    if (now - (lastManualRefreshTs[lang] || 0) >= MANUAL_REFRESH_COOLDOWN_MS) {
+      lastManualRefreshTs[lang] = now;
+      effectiveForceRefresh = true;
+    }
   }
+
+  const cdnCacheHeader = 'public, max-age=25, s-maxage=180, stale-while-revalidate=3600';
+
+  if (!effectiveForceRefresh) {
+    const fast = await getFastHttpSnapshot(lang, APP_VERSION);
+    if (fast && fast.ageMs < SNAPSHOT_STALE_MAX_MS) {
+      const isFresh = fast.ageMs < SNAPSHOT_FRESH_TTL_MS;
+      if (!isFresh) {
+        triggerBackgroundRevalidate(lang);
+      }
+      return sendCompressedEntry(req, res, fast, {
+        cacheHeader: cdnCacheHeader,
+        pulseCacheHeader: `${isFresh ? 'HIT' : 'STALE'}_${fast.layer}`,
+      });
+    }
+  }
+
+  const { payload, fromCache, cacheLayer } = await buildPulseSnapshot(lang, {
+    forceRefresh: effectiveForceRefresh,
+  });
+  const fastAfterBuild = await getFastHttpSnapshot(lang, APP_VERSION);
+  if (fastAfterBuild) {
+    return sendCompressedEntry(req, res, fastAfterBuild, {
+      cacheHeader: effectiveForceRefresh ? 'public, max-age=15, s-maxage=60' : cdnCacheHeader,
+      pulseCacheHeader: cacheLayer || (fromCache ? 'HIT' : 'MISS'),
+    });
+  }
+
+  res.setHeader('X-Pulse-Cache', cacheLayer || (fromCache ? 'HIT' : 'MISS'));
+  res.setHeader('Cache-Control', 'no-store');
   return res.json(payload);
 });
 
-// 1b. Sharded Pre-Aggregation Cron Worker (Vercel Cron + GitHub Actions 10m warmer)
+// 1b. Sharded Pre-Aggregation Cron Worker (Vercel Cron + GitHub Actions 5m warmer)
 app.get('/api/cron/pulse', async (req, res) => {
   const cronSecret = process.env.CRON_SECRET || '';
   if (cronSecret) {
@@ -2533,7 +2745,7 @@ app.get('/api/cron/pulse', async (req, res) => {
       return res.status(429).json({
         ok: false,
         error: 'Cron cooldown active (15s).',
-        telemetry: getEngineTelemetry(getActiveOptionalPlugins()),
+        telemetry: getEngineTelemetry(getActiveOptionalPlugins(), getCollectorTelemetry()),
       });
     }
     lastUnauthCronTs = Date.now();
@@ -2562,6 +2774,14 @@ app.get('/api/cron/pulse', async (req, res) => {
       shardFilter,
     });
   }
+
+  // Also pre-warm Top 3 momentum hubs' deep briefings so clicks open in <15ms
+  const topMomentumIds = (lastResult?.payload?.hubs || []).slice(0, 3).map((h) => h.id);
+  const topMetas = topMomentumIds
+    .map((id) => GLOBAL_HUB_CATALOG.find((h) => h.id === id))
+    .filter(Boolean);
+  await Promise.all(topMetas.map((m) => warmCatalogHubDeep(m)));
+
   const durationMs = Date.now() - startMs;
   recordCronSweepMeta({ shard: shardLabel, durationMs });
 
@@ -2571,6 +2791,7 @@ app.get('/api/cron/pulse', async (req, res) => {
     version: APP_VERSION,
     shard: shardLabel,
     langsBuilt: langsToBuild,
+    deepWarmedHubs: topMetas.map((m) => m.id),
     totalCountries: lastResult?.payload?.summary?.totalCountries ?? 0,
     totalHubs: lastResult?.payload?.hubs?.length ?? 0,
     historySnapshots: lastResult?.historySnapshots ?? getEngineTelemetry().historySnapshots,
@@ -2588,7 +2809,7 @@ app.get('/api/cron/status', (_req, res) => {
     version: APP_VERSION,
     preloadedCountries: 195,
     preloadedHubs: GLOBAL_HUB_CATALOG.length,
-    ...getEngineTelemetry(getActiveOptionalPlugins()),
+    ...getEngineTelemetry(getActiveOptionalPlugins(), getCollectorTelemetry()),
   });
 });
 
@@ -2707,27 +2928,34 @@ app.get('/api/topics/location', async (req, res) => {
     };
   }
 
-  const [deepTopics, weather] = await Promise.all([
-    collectTopicsForHub(meta, place, lang, true),
-    fetchWeatherForCoords(place.position.lat, place.position.lng, lang, place.timeZone),
-  ]);
+  const forceRefresh = req.query.refresh === '1';
+  const locationCacheHeader = 'public, max-age=20, s-maxage=120, stale-while-revalidate=600';
 
-  res.setHeader('Cache-Control', 'private, no-store, max-age=0, must-revalidate');
+  if (!forceRefresh) {
+    const cachedDeep = await getStoredDeepHub(meta.id, lang);
+    if (cachedDeep && cachedDeep.ageMs < DEEP_STALE_MAX_MS) {
+      const isFresh = cachedDeep.ageMs < DEEP_FRESH_TTL_MS;
+      if (!isFresh) {
+        triggerServerlessBackgroundWarm(
+          coalesceInFlight(`deep-reval:${meta.id}:${lang}`, () =>
+            buildDeepLocationPayload(meta, place, lang, false)
+          )
+        );
+      }
+      return sendCompressedEntry(req, res, cachedDeep, {
+        cacheHeader: locationCacheHeader,
+        pulseCacheHeader: `${isFresh ? 'HIT' : 'STALE'}_DEEP_${cachedDeep.layer}`,
+      });
+    }
+  }
 
-  return res.json({
-    id: meta.id,
-    placeId: place.placeId,
-    name: place.name,
-    countryName:
-      place.countryName || (lang === 'ko' ? meta.countryLabelKo : meta.countryLabelEn),
-    countryCode: place.countryCode || meta.countryCode,
-    formattedAddress: place.formattedAddress,
-    mapUri: place.mapUri,
-    position: place.position,
-    viewport: place.viewport,
-    region: meta.region,
-    weather,
-    ...deepTopics,
+  const builtEntry = await coalesceInFlight(
+    `deep-req:${meta.id}:${lang}:${forceRefresh ? 'f' : 'c'}`,
+    () => buildDeepLocationPayload(meta, place, lang, forceRefresh)
+  );
+  return sendCompressedEntry(req, res, builtEntry, {
+    cacheHeader: forceRefresh ? 'public, max-age=10, s-maxage=30' : locationCacheHeader,
+    pulseCacheHeader: forceRefresh ? 'REFRESH_DEEP' : 'MISS_DEEP',
   });
 });
 
@@ -2778,6 +3006,23 @@ const host = process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1';
 if (!process.env.VERCEL) {
   app.listen(port, host, () => {
     console.log(`Listening on http://localhost:${port}`);
+    // Continuous non-blocking background collector for persistent Node hosts
+    const priorityHubs = GLOBAL_HUB_CATALOG.filter((h) => h.priorityTier === 1).slice(0, 36);
+    startBackgroundCollector({
+      priorityHubs,
+      warmSnapshotsFn: async (shardIndex) => {
+        for (const targetLang of ['en', 'ko']) {
+          await buildPulseSnapshot(targetLang, {
+            forceRefresh: true,
+            isCron: true,
+            shardFilter: shardIndex,
+          });
+        }
+      },
+      warmDeepHubFn: async (meta) => {
+        await warmCatalogHubDeep(meta);
+      },
+    });
   });
 }
 

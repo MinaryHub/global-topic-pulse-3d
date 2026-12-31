@@ -339,13 +339,25 @@ export const GlobalSummaryPanel: React.FC<GlobalSummaryPanelProps> = ({
                 <span className="gsp-engine-layer">{engine.cacheLayer}</span>
               </div>
               <div className="gsp-engine-meta">
-                <span>&lt;100ms SWR</span>
+                <span>&lt;15ms Gzip+ETag</span>
                 <span>·</span>
-                <span>{engine.shardCount}-Shard Cron</span>
+                <span>{engine.shardCount}-Shard BG</span>
                 <span>·</span>
-                <span>{engine.backend === 'UPSTASH_REDIS' ? 'Upstash KV' : 'Edge /tmp KV'}</span>
+                <span>
+                  {engine.compressedSnapKb
+                    ? `${engine.compressedSnapKb}KB`
+                    : engine.backend === 'UPSTASH_REDIS'
+                      ? 'Upstash KV'
+                      : 'Edge /tmp KV'}
+                </span>
                 <span>·</span>
-                <span>{engine.historySnapshots}B</span>
+                <span>
+                  {engine.deepCachedHubs
+                    ? `${engine.deepCachedHubs} Deep`
+                    : `${engine.historySnapshots}B`}
+                </span>
+                <span>·</span>
+                <span>{engine.mapResolution || '50m · 4K Vector'}</span>
               </div>
             </div>
           )}

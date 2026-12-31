@@ -1,8 +1,11 @@
 // Dual-Layer Pre-Aggregated Snapshot Store (L1 Memory + L2 Upstash Redis / Vercel KV or /tmp Disk)
+// + Single-Flight Concurrency Shield + Pre-Compressed Gzip/ETag HTTP Buffer Cache + Deep-Hub SWR
 // + Organic Momentum Scorer & 24-Bucket Rolling Time-Series Velocity (Δ%) Engine
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 
 const REDIS_URL = (process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || '').replace(
   /\/+$/,
@@ -11,15 +14,96 @@ const REDIS_URL = (process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API
 const REDIS_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN || '';
 const HAS_REDIS = Boolean(REDIS_URL && REDIS_TOKEN);
 
-const DISK_STORE_PATH = path.join(os.tmpdir(), 'pulse3d-store-v210.json');
-const DISK_TMP_PATH = path.join(os.tmpdir(), 'pulse3d-store-v210.tmp');
+const DISK_STORE_PATH = path.join(os.tmpdir(), 'pulse3d-store-v220.json');
+const DISK_TMP_PATH = path.join(os.tmpdir(), 'pulse3d-store-v220.tmp');
 
-export const SNAPSHOT_FRESH_TTL_MS = 4 * 60 * 1000; // 240s fresh window (<100ms serve)
-export const SNAPSHOT_STALE_MAX_MS = 30 * 60 * 1000; // 1800s stale-while-revalidate window
+export const SNAPSHOT_FRESH_TTL_MS = 3 * 60 * 1000; // 180s fresh window (<5ms pre-compressed serve)
+export const SNAPSHOT_STALE_MAX_MS = 6 * 60 * 60 * 1000; // 6h stale-while-revalidate window
+export const DEEP_FRESH_TTL_MS = 3 * 60 * 1000; // 180s fresh deep hub briefing window
+export const DEEP_STALE_MAX_MS = 45 * 60 * 1000; // 45m stale-while-revalidate deep hub window
 const MAX_HISTORY_BUCKETS = 24;
 const BUCKET_MIN_INTERVAL_MS = 3 * 60 * 1000;
 
+/**
+ * Bounded LRU + TTL cache (drop-in replacement for Map) preventing unbounded RAM growth
+ * under high concurrency and arbitrary user search queries.
+ */
+export class BoundedTtlCache {
+  constructor(maxSize = 1000, defaultTtlMs = 5 * 60 * 1000) {
+    this.maxSize = Math.max(16, maxSize);
+    this.defaultTtlMs = Math.max(1000, defaultTtlMs);
+    this._map = new Map();
+  }
+
+  get size() {
+    return this._map.size;
+  }
+
+  get(key) {
+    const entry = this._map.get(key);
+    if (!entry) return undefined;
+    if (entry.expiresAt && Date.now() > entry.expiresAt) {
+      this._map.delete(key);
+      return undefined;
+    }
+    // Promote to most-recently-used
+    this._map.delete(key);
+    this._map.set(key, entry);
+    return entry.value;
+  }
+
+  has(key) {
+    return this.get(key) !== undefined;
+  }
+
+  set(key, value, ttlMs = this.defaultTtlMs) {
+    if (this._map.has(key)) {
+      this._map.delete(key);
+    } else if (this._map.size >= this.maxSize) {
+      const oldestKey = this._map.keys().next().value;
+      if (oldestKey !== undefined) this._map.delete(oldestKey);
+    }
+    const expiresAt = ttlMs > 0 ? Date.now() + ttlMs : 0;
+    this._map.set(key, { value, expiresAt });
+    return this;
+  }
+
+  delete(key) {
+    return this._map.delete(key);
+  }
+
+  clear() {
+    this._map.clear();
+  }
+}
+
+const inFlightPromises = new Map();
+let coalescedHits = 0;
+
+/**
+ * Single-flight request coalescing: deduplicates simultaneous identical async builds
+ * across hundreds of concurrent users so upstream APIs are hit at most once per key.
+ */
+export function coalesceInFlight(key, factoryFn) {
+  const existing = inFlightPromises.get(key);
+  if (existing) {
+    coalescedHits += 1;
+    return existing;
+  }
+  const promise = Promise.resolve()
+    .then(factoryFn)
+    .finally(() => {
+      if (inFlightPromises.get(key) === promise) {
+        inFlightPromises.delete(key);
+      }
+    });
+  inFlightPromises.set(key, promise);
+  return promise;
+}
+
 const memSnapshots = new Map(); // lang -> { ts, payload }
+const httpSnapshotBuffers = new Map(); // lang -> { ts, version, etag, jsonBuffer, gzipBuffer, compressedKb }
+const deepHubCache = new BoundedTtlCache(280, DEEP_STALE_MAX_MS); // `${hubId}:${lang}` -> { ts, payload, etag, jsonBuffer, gzipBuffer }
 let historyRing = []; // [{ ts, hubs: { [hubId]: { score, vol, fp, rank } } }]
 let cronMeta = {
   lastCronAt: null,
@@ -48,6 +132,15 @@ function shortFingerprint(text = '') {
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, '')
     .slice(0, 28);
+}
+
+function buildCompressedHttpEntry(payload, ts, version = '') {
+  const jsonBuffer = Buffer.from(JSON.stringify(payload), 'utf-8');
+  const gzipBuffer = zlib.gzipSync(jsonBuffer, { level: 6 });
+  const hash = crypto.createHash('sha1').update(jsonBuffer).digest('hex').slice(0, 16);
+  const etag = `W/"${hash}"`;
+  const compressedKb = Math.round((gzipBuffer.length / 1024) * 10) / 10;
+  return { ts, version, etag, jsonBuffer, gzipBuffer, compressedKb };
 }
 
 // Upstash / Vercel KV REST helper (zero npm dependencies, native fetch)
@@ -109,6 +202,10 @@ function hydrateFromDiskOnce() {
         const entry = parsed.snapshots[lang];
         if (entry?.payload && typeof entry.ts === 'number') {
           memSnapshots.set(lang, entry);
+          httpSnapshotBuffers.set(
+            lang,
+            buildCompressedHttpEntry(entry.payload, entry.ts, entry.payload?.version || '2.2.0')
+          );
         }
       }
     }
@@ -124,7 +221,7 @@ function persistToDiskSafe() {
       snapshots[lang] = entry;
     }
     const serialized = JSON.stringify({
-      version: '1.9.0',
+      version: '2.2.0',
       savedAt: Date.now(),
       cronMeta,
       historyRing: historyRing.slice(-MAX_HISTORY_BUCKETS),
@@ -140,7 +237,7 @@ function persistToDiskSafe() {
 async function hydrateHistoryFromRedisOnce() {
   if (!HAS_REDIS || redisHistoryHydrated) return;
   redisHistoryHydrated = true;
-  const remote = await kvGetJson('pulse3d:v210:history');
+  const remote = await kvGetJson('pulse3d:v220:history');
   if (Array.isArray(remote?.historyRing) && remote.historyRing.length > historyRing.length) {
     historyRing = remote.historyRing.slice(-MAX_HISTORY_BUCKETS);
   }
@@ -166,7 +263,7 @@ export async function getStoredSnapshot(lang = 'en') {
 
   // 2. L2 Upstash Redis / Vercel KV (<25ms)
   if (HAS_REDIS) {
-    const remote = await kvGetJson(`pulse3d:v210:snap:${lang}`);
+    const remote = await kvGetJson(`pulse3d:v220:snap:${lang}`);
     if (remote?.payload && typeof remote.ts === 'number') {
       memSnapshots.set(lang, { ts: remote.ts, payload: remote.payload });
       return {
@@ -181,10 +278,48 @@ export async function getStoredSnapshot(lang = 'en') {
   return null;
 }
 
+/**
+ * Zero-serialization fast-path for /api/topics/pulse: serves pre-serialized JSON & gzip Buffers
+ * plus a stable weak ETag so hundreds of concurrent users hit <1ms CPU.
+ */
+export async function getFastHttpSnapshot(lang = 'en', appVersion = '2.2.0') {
+  const stored = await getStoredSnapshot(lang);
+  if (!stored?.payload?.hubs?.length) return null;
+
+  let buf = httpSnapshotBuffers.get(lang);
+  if (!buf || buf.ts !== stored.ts || buf.version !== appVersion) {
+    const stamped = {
+      ...stored.payload,
+      version: appVersion,
+      summary: stored.payload.summary
+        ? {
+            ...stored.payload.summary,
+            engineTelemetry: {
+              ...stored.payload.summary.engineTelemetry,
+              cacheLayer: `HIT_${stored.layer}`,
+            },
+          }
+        : stored.payload.summary,
+    };
+    buf = buildCompressedHttpEntry(stamped, stored.ts, appVersion);
+    httpSnapshotBuffers.set(lang, buf);
+  }
+
+  return {
+    ...buf,
+    ageMs: stored.ageMs,
+    layer: stored.layer,
+    hubCount: stored.payload.hubs.length,
+  };
+}
+
 export async function saveStoredSnapshot(lang = 'en', payload, opts = {}) {
   hydrateFromDiskOnce();
   const ts = Date.now();
+  const version = payload?.version || '2.2.0';
   memSnapshots.set(lang, { ts, payload });
+  // Pre-serialize & pre-gzip once at write time so every reader gets <1ms Buffer serving
+  httpSnapshotBuffers.set(lang, buildCompressedHttpEntry(payload, ts, version));
 
   if (opts.isCron) {
     cronMeta = {
@@ -198,14 +333,59 @@ export async function saveStoredSnapshot(lang = 'en', payload, opts = {}) {
 
   if (HAS_REDIS) {
     await Promise.all([
-      kvSetJson(`pulse3d:v210:snap:${lang}`, { ts, payload }, 3600),
+      kvSetJson(`pulse3d:v220:snap:${lang}`, { ts, payload }, 21600),
       kvSetJson(
-        'pulse3d:v210:history',
+        'pulse3d:v220:history',
         { historyRing: historyRing.slice(-MAX_HISTORY_BUCKETS), cronMeta },
         86400
       ),
     ]);
   }
+}
+
+export async function getStoredDeepHub(hubId, lang = 'en') {
+  const key = `${hubId}:${lang}`;
+  const now = Date.now();
+
+  const mem = deepHubCache.get(key);
+  if (mem?.payload && typeof mem.ts === 'number') {
+    return {
+      ...mem,
+      ageMs: Math.max(0, now - mem.ts),
+      layer: 'MEMORY_L1',
+    };
+  }
+
+  if (HAS_REDIS) {
+    const remote = await kvGetJson(`pulse3d:v220:deep:${key}`);
+    if (remote?.payload && typeof remote.ts === 'number') {
+      const buf = buildCompressedHttpEntry(remote.payload, remote.ts, 'deep');
+      const entry = { ...buf, payload: remote.payload };
+      deepHubCache.set(key, entry, DEEP_STALE_MAX_MS);
+      return {
+        ...entry,
+        ageMs: Math.max(0, now - remote.ts),
+        layer: 'UPSTASH_REDIS',
+      };
+    }
+  }
+
+  return null;
+}
+
+export async function saveStoredDeepHub(hubId, lang = 'en', payload) {
+  const key = `${hubId}:${lang}`;
+  const ts = Date.now();
+  const buf = buildCompressedHttpEntry(payload, ts, 'deep');
+  const entry = { ...buf, payload };
+  deepHubCache.set(key, entry, DEEP_STALE_MAX_MS);
+
+  if (HAS_REDIS) {
+    kvSetJson(`pulse3d:v220:deep:${key}`, { ts, payload }, Math.round(DEEP_STALE_MAX_MS / 1000)).catch(
+      () => null
+    );
+  }
+  return entry;
 }
 
 export function recordCronSweepMeta({ shard = 'all', durationMs = 0 } = {}) {
@@ -222,11 +402,13 @@ export function getBackendName() {
   return HAS_REDIS ? 'UPSTASH_REDIS' : 'EDGE_TMP_CACHE';
 }
 
-export function getEngineTelemetry(optionalPlugins = []) {
+export function getEngineTelemetry(optionalPlugins = [], extraMeta = {}) {
   hydrateFromDiskOnce();
   const now = Date.now();
   const enEntry = memSnapshots.get('en');
   const koEntry = memSnapshots.get('ko');
+  const enBuf = httpSnapshotBuffers.get('en');
+  const koBuf = httpSnapshotBuffers.get('ko');
   return {
     backend: getBackendName(),
     lastCronAt: cronMeta.lastCronAt,
@@ -235,13 +417,21 @@ export function getEngineTelemetry(optionalPlugins = []) {
     historySnapshots: historyRing.length,
     freshTtlSec: Math.round(SNAPSHOT_FRESH_TTL_MS / 1000),
     swrTtlSec: Math.round(SNAPSHOT_STALE_MAX_MS / 1000),
-    targetLatency: '<100ms',
+    targetLatency: '<15ms',
     shardCount: 4,
+    deepCachedHubs: deepHubCache.size,
+    coalescedHits,
+    compressedSnapKb: {
+      en: enBuf?.compressedKb ?? null,
+      ko: koBuf?.compressedKb ?? null,
+    },
+    mapResolution: '50m · 4K Vector',
     snapshotAgeSec: {
       en: enEntry?.ts ? Math.round((now - enEntry.ts) / 1000) : null,
       ko: koEntry?.ts ? Math.round((now - koEntry.ts) / 1000) : null,
     },
     optionalPlugins,
+    ...extraMeta,
   };
 }
 

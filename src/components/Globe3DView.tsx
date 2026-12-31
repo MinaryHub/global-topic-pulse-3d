@@ -1,12 +1,21 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { geoEquirectangular, geoGraticule10, geoPath, type GeoPermissibleObjects } from 'd3-geo';
-import * as topojson from 'topojson-client';
-import type { Topology, GeometryCollection } from 'topojson-specification';
-import countriesAtlas from 'world-atlas/countries-110m.json';
-import landAtlas from 'world-atlas/land-110m.json';
+import {
+  geoEquirectangular,
+  geoGraticule,
+  geoGraticule10,
+  geoPath,
+  type GeoPermissibleObjects,
+} from 'd3-geo';
 import { CATEGORY_THEME, UI_COPY } from '../i18n';
-import { COUNTRIES_FEATURES, findCountryAtLatLng } from '../countryGeo';
+import {
+  BORDERS_MESH,
+  COASTLINES_MESH,
+  COUNTRIES_FEATURES,
+  COUNTRIES_LAND_GEO,
+  findCountryAtLatLng,
+  getCountryFeatureByIso2,
+} from '../countryGeo';
 import type {
   AutocompletePrediction,
   GlobalHub,
@@ -36,6 +45,7 @@ interface Globe3DViewProps {
   arcs: ResonanceArc[];
   selectedHub: GlobalHub | null;
   onSelectHub: (hub: GlobalHub) => void;
+  onPrefetchHub?: (hub: GlobalHub) => void;
   onSelectCountry: (place: AutocompletePrediction) => void;
   viewMode: '3D' | '2D';
   monotoneTheme: MonotoneTheme;
@@ -82,18 +92,10 @@ interface PulseRippleEntry {
 }
 
 // ---------------------------------------------------------------------------
-// Decoded Natural Earth 110m Vector Geography (Zero External API / Key-Free)
+// Natural Earth 50m Vector Geography & Multi-Scale Graticules (Key-Free)
 // ---------------------------------------------------------------------------
-const landTopology = landAtlas as unknown as Topology<{ land: GeometryCollection }>;
-const countriesTopology = countriesAtlas as unknown as Topology<{ countries: GeometryCollection }>;
-
-const LAND_GEO = topojson.feature(landTopology, landTopology.objects.land);
-const BORDERS_GEO = topojson.mesh(
-  countriesTopology,
-  countriesTopology.objects.countries,
-  (a, b) => a !== b
-);
-const GRATICULE_GEO = geoGraticule10();
+const GRATICULE_10 = geoGraticule10();
+const GRATICULE_5 = geoGraticule().step([5, 5])();
 
 const MAP_PALETTE: Record<
   MonotoneTheme,
@@ -102,9 +104,15 @@ const MAP_PALETTE: Record<
     bgCss: string;
     ocean: string;
     graticule: string;
+    graticuleFine: string;
     land: string;
     coastline: string;
     borders: string;
+    coastlineHex: number;
+    coastlineOpacity: number;
+    bordersHex: number;
+    bordersOpacity: number;
+    selectedOutlineHex: number;
     atmosphere: number;
     atmosphereOpacity: number;
     ambientIntensity: number;
@@ -115,10 +123,16 @@ const MAP_PALETTE: Record<
     bgHex: 0x08090c,
     bgCss: '#08090c',
     ocean: '#0d1016',
-    graticule: 'rgba(148, 163, 184, 0.045)',
+    graticule: 'rgba(148, 163, 184, 0.048)',
+    graticuleFine: 'rgba(148, 163, 184, 0.024)',
     land: '#1a1f29',
-    coastline: 'rgba(156, 168, 186, 0.34)',
-    borders: 'rgba(148, 163, 184, 0.16)',
+    coastline: 'rgba(156, 168, 186, 0.36)',
+    borders: 'rgba(148, 163, 184, 0.18)',
+    coastlineHex: 0xa3b3c9,
+    coastlineOpacity: 0.44,
+    bordersHex: 0x94a3b8,
+    bordersOpacity: 0.24,
+    selectedOutlineHex: 0xf8fafc,
     atmosphere: 0x475569,
     atmosphereOpacity: 0.14,
     ambientIntensity: 1.65,
@@ -128,10 +142,16 @@ const MAP_PALETTE: Record<
     bgHex: 0xe3e6eb,
     bgCss: '#e3e6eb',
     ocean: '#dde1e7',
-    graticule: 'rgba(71, 85, 105, 0.05)',
+    graticule: 'rgba(71, 85, 105, 0.052)',
+    graticuleFine: 'rgba(71, 85, 105, 0.028)',
     land: '#f6f6f3',
-    coastline: 'rgba(71, 85, 105, 0.36)',
-    borders: 'rgba(100, 116, 139, 0.22)',
+    coastline: 'rgba(71, 85, 105, 0.38)',
+    borders: 'rgba(100, 116, 139, 0.24)',
+    coastlineHex: 0x475569,
+    coastlineOpacity: 0.46,
+    bordersHex: 0x64748b,
+    bordersOpacity: 0.28,
+    selectedOutlineHex: 0x0f172a,
     atmosphere: 0x94a3b8,
     atmosphereOpacity: 0.15,
     ambientIntensity: 1.9,
@@ -167,13 +187,29 @@ function buildCountrySignalLookup(hubs: GlobalHub[]): Map<string, GlobalHub> {
   return map;
 }
 
+function computeChoroplethSig(
+  theme: MonotoneTheme,
+  selCc: string,
+  highlightedHubIds: string[] | undefined,
+  hubs: GlobalHub[]
+): string {
+  const hlSig = (highlightedHubIds || []).join(',');
+  const topSig = hubs
+    .slice(0, 40)
+    .map((h) => `${h.countryCode}:${h.dominantCategory}:${h.buzzScore}`)
+    .join('|');
+  return `${theme}|${selCc}|${hlSig}|n=${hubs.length}|${topSig}`;
+}
+
 function paintCountryChoroplethLayer(
   ctx: CanvasRenderingContext2D,
   pathGen: ReturnType<typeof geoPath>,
   theme: MonotoneTheme,
   hubs: GlobalHub[],
   selectedCountryCode?: string,
-  highlightedHubIds?: string[]
+  highlightedHubIds?: string[],
+  strokeScale = 1.0,
+  includeBaseVectors = true
 ) {
   const pal = MAP_PALETTE[theme];
   const byCountry = buildCountrySignalLookup(hubs);
@@ -212,18 +248,22 @@ function paintCountryChoroplethLayer(
     ctx.fill();
   }
 
-  // 2. Crisp coastlines & base internal borders drawn over washes
-  ctx.beginPath();
-  pathGen(LAND_GEO as unknown as GeoPermissibleObjects);
-  ctx.strokeStyle = pal.coastline;
-  ctx.lineWidth = 0.95;
-  ctx.stroke();
+  // 2. Crisp 50m coastlines & base internal sovereign borders (2D Map draws on Canvas; 3D Globe uses GPU LineSegments)
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  if (includeBaseVectors) {
+    ctx.beginPath();
+    pathGen(COASTLINES_MESH as unknown as GeoPermissibleObjects);
+    ctx.strokeStyle = pal.coastline;
+    ctx.lineWidth = 0.9 * strokeScale;
+    ctx.stroke();
 
-  ctx.beginPath();
-  pathGen(BORDERS_GEO as unknown as GeoPermissibleObjects);
-  ctx.strokeStyle = pal.borders;
-  ctx.lineWidth = 0.65;
-  ctx.stroke();
+    ctx.beginPath();
+    pathGen(BORDERS_MESH as unknown as GeoPermissibleObjects);
+    ctx.strokeStyle = pal.borders;
+    ctx.lineWidth = 0.62 * strokeScale;
+    ctx.stroke();
+  }
 
   // 3. Illuminated sovereign borders on selected, theme-highlighted, and top surging nations
   for (const entry of COUNTRIES_FEATURES) {
@@ -240,10 +280,10 @@ function paintCountryChoroplethLayer(
     pathGen(entry.feature);
     ctx.strokeStyle = isSel
       ? theme === 'DARK'
-        ? 'rgba(248, 250, 252, 0.78)'
-        : 'rgba(15, 23, 42, 0.68)'
-      : hexToRgba(catColor, isHl ? 0.72 : 0.42);
-    ctx.lineWidth = isSel ? 1.65 : isHl ? 1.35 : 1.05;
+        ? 'rgba(248, 250, 252, 0.8)'
+        : 'rgba(15, 23, 42, 0.72)'
+      : hexToRgba(catColor, isHl ? 0.72 : 0.44);
+    ctx.lineWidth = (isSel ? 1.6 : isHl ? 1.3 : 1.0) * strokeScale;
     ctx.stroke();
   }
 }
@@ -255,8 +295,9 @@ function paintSignalEarthCanvas(
   selectedCountryCode?: string,
   highlightedHubIds?: string[]
 ) {
-  const width = 2048;
-  const height = 1024;
+  // 4K equirectangular choropleth texture (4096×2048) paired with infinite-res 3D GPU vector lines
+  const width = 4096;
+  const height = 2048;
   if (canvas.width !== width || canvas.height !== height) {
     canvas.width = width;
     canvas.height = height;
@@ -272,21 +313,36 @@ function paintSignalEarthCanvas(
   ctx.fillStyle = pal.ocean;
   ctx.fillRect(0, 0, width, height);
 
-  // Subtle lat/lng graticule
+  // Fine 5° sub-graticule + primary 10° graticule
   ctx.beginPath();
-  pathGen(GRATICULE_GEO);
-  ctx.strokeStyle = pal.graticule;
-  ctx.lineWidth = 0.85;
+  pathGen(GRATICULE_5);
+  ctx.strokeStyle = pal.graticuleFine;
+  ctx.lineWidth = 0.75;
   ctx.stroke();
 
-  // Base landmass fill
   ctx.beginPath();
-  pathGen(LAND_GEO as unknown as GeoPermissibleObjects);
+  pathGen(GRATICULE_10);
+  ctx.strokeStyle = pal.graticule;
+  ctx.lineWidth = 1.25;
+  ctx.stroke();
+
+  // Unified 50m landmass fill (zero inter-country seams)
+  ctx.beginPath();
+  pathGen(COUNTRIES_LAND_GEO as unknown as GeoPermissibleObjects);
   ctx.fillStyle = pal.land;
   ctx.fill();
 
-  // Live territory choropleth + crisp borders + illuminated top/selected sovereign borders
-  paintCountryChoroplethLayer(ctx, pathGen, theme, hubs, selectedCountryCode, highlightedHubIds);
+  // Live territory choropleth + illuminated top/selected sovereign borders (base vectors drawn via 3D GPU LineSegments)
+  paintCountryChoroplethLayer(
+    ctx,
+    pathGen,
+    theme,
+    hubs,
+    selectedCountryCode,
+    highlightedHubIds,
+    1.65,
+    false
+  );
 }
 
 // Matches Three.js SphereGeometry UV mapping (u=0 -> lng -180, u=0.5 -> lng 0, u=1 -> lng +180)
@@ -298,6 +354,84 @@ function latLngToVec3(latDeg: number, lngDeg: number, radius = EARTH_RADIUS): TH
     radius * Math.sin(lat),
     -radius * Math.cos(lat) * Math.sin(lng)
   );
+}
+
+function buildSphericalLineSegmentsGeometry(
+  multiLineCoords: number[][][],
+  radius: number,
+  maxStepDeg = 2.0
+): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const degToRad = Math.PI / 180;
+
+  for (const ring of multiLineCoords) {
+    if (!ring || ring.length < 2) continue;
+    for (let i = 0; i < ring.length - 1; i++) {
+      const p0 = ring[i];
+      const p1 = ring[i + 1];
+      if (!p0 || !p1) continue;
+      const lng0 = p0[0];
+      const lat0 = p0[1];
+      const lng1 = p1[0];
+      const lat1 = p1[1];
+      if (
+        !Number.isFinite(lng0) ||
+        !Number.isFinite(lat0) ||
+        !Number.isFinite(lng1) ||
+        !Number.isFinite(lat1)
+      ) {
+        continue;
+      }
+      // Guard against antimeridian jump artifacts
+      if (Math.abs(lng1 - lng0) > 180) continue;
+
+      const span = Math.max(Math.abs(lng1 - lng0), Math.abs(lat1 - lat0));
+      const steps = span > maxStepDeg ? Math.ceil(span / maxStepDeg) : 1;
+
+      for (let s = 0; s < steps; s++) {
+        const t0 = s / steps;
+        const t1 = (s + 1) / steps;
+        const aLng = (lng0 + (lng1 - lng0) * t0) * degToRad;
+        const aLat = (lat0 + (lat1 - lat0) * t0) * degToRad;
+        const bLng = (lng0 + (lng1 - lng0) * t1) * degToRad;
+        const bLat = (lat0 + (lat1 - lat0) * t1) * degToRad;
+
+        const cosA = Math.cos(aLat);
+        const cosB = Math.cos(bLat);
+        positions.push(
+          radius * cosA * Math.cos(aLng),
+          radius * Math.sin(aLat),
+          -radius * cosA * Math.sin(aLng),
+          radius * cosB * Math.cos(bLng),
+          radius * Math.sin(bLat),
+          -radius * cosB * Math.sin(bLng)
+        );
+      }
+    }
+  }
+
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  return geom;
+}
+
+function extractFeatureRings(feature: GeoPermissibleObjects): number[][][] {
+  const f = feature as { geometry?: { type?: string; coordinates?: unknown } };
+  const geom = f?.geometry;
+  if (!geom || !geom.coordinates) return [];
+  if (geom.type === 'Polygon') {
+    return geom.coordinates as number[][][];
+  }
+  if (geom.type === 'MultiPolygon') {
+    const out: number[][][] = [];
+    for (const poly of geom.coordinates as number[][][][]) {
+      for (const ring of poly) {
+        out.push(ring);
+      }
+    }
+    return out;
+  }
+  return [];
 }
 
 function normalizeLng(lng: number): number {
@@ -718,6 +852,7 @@ interface MapTrendOverlayLayerProps {
   highlightedHubIds?: string[];
   lang: Lang;
   onSelectHub: (hub: GlobalHub) => void;
+  onPrefetchHub?: (hub: GlobalHub) => void;
 }
 
 function formatHubVelocityBadge(
@@ -749,11 +884,43 @@ const MapTrendOverlayLayer: React.FC<MapTrendOverlayLayerProps> = ({
   highlightedHubIds,
   lang,
   onSelectHub,
+  onPrefetchHub,
 }) => {
   const copy = UI_COPY[lang];
   const [hoveredHubId, setHoveredHubId] = useState<string | null>(null);
+  const prefetchTimerRef = useRef<number | null>(null);
   const hlSet = new Set(highlightedHubIds || []);
   const hasThemeHighlight = hlSet.size > 0;
+
+  useEffect(() => {
+    return () => {
+      if (prefetchTimerRef.current !== null) {
+        window.clearTimeout(prefetchTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleHoverEnter = (hub: GlobalHub) => {
+    setHoveredHubId(hub.id);
+    if (prefetchTimerRef.current !== null) {
+      window.clearTimeout(prefetchTimerRef.current);
+      prefetchTimerRef.current = null;
+    }
+    if (onPrefetchHub) {
+      prefetchTimerRef.current = window.setTimeout(() => {
+        onPrefetchHub(hub);
+        prefetchTimerRef.current = null;
+      }, 160);
+    }
+  };
+
+  const handleHoverLeave = (hubId: string) => {
+    if (prefetchTimerRef.current !== null) {
+      window.clearTimeout(prefetchTimerRef.current);
+      prefetchTimerRef.current = null;
+    }
+    setHoveredHubId((prev) => (prev === hubId ? null : prev));
+  };
 
   if (stageSize.w <= 0 || projectedCards.length === 0) return null;
 
@@ -817,8 +984,8 @@ const MapTrendOverlayLayer: React.FC<MapTrendOverlayLayerProps> = ({
                 className={`onmap-trend-pill tier-compact ${anchorClass} ${tooltipBelowClass} ${isSelected ? 'selected' : ''} ${isHighlighted ? 'is-highlighted' : ''} ${isDimmed ? 'is-dimmed' : ''}`}
                 style={anchorStyle}
                 onClick={() => onSelectHub(item.hub)}
-                onMouseEnter={() => setHoveredHubId(item.hub.id)}
-                onMouseLeave={() => setHoveredHubId((prev) => (prev === item.hub.id ? null : prev))}
+                onMouseEnter={() => handleHoverEnter(item.hub)}
+                onMouseLeave={() => handleHoverLeave(item.hub.id)}
               >
                 <span className="onmap-cat-dot" style={{ background: catTheme.color }} />
                 <span className="onmap-pill-cc">{item.hub.countryCode}</span>
@@ -882,8 +1049,8 @@ const MapTrendOverlayLayer: React.FC<MapTrendOverlayLayerProps> = ({
               className={`onmap-trend-card tier-spotlight card-3d-floating ${anchorClass} ${isSelected ? 'selected' : ''} ${isHighlighted ? 'is-highlighted' : ''} ${isDimmed ? 'is-dimmed' : ''}`}
               style={anchorStyle}
               onClick={() => onSelectHub(item.hub)}
-              onMouseEnter={() => setHoveredHubId(item.hub.id)}
-              onMouseLeave={() => setHoveredHubId((prev) => (prev === item.hub.id ? null : prev))}
+              onMouseEnter={() => handleHoverEnter(item.hub)}
+              onMouseLeave={() => handleHoverLeave(item.hub.id)}
             >
               <span className="onmap-top-accent" aria-hidden="true" />
               <div className="onmap-card-head">
@@ -978,6 +1145,7 @@ interface VectorMap2DProps {
   arcs: ResonanceArc[];
   selectedHub: GlobalHub | null;
   onSelectHub: (hub: GlobalHub) => void;
+  onPrefetchHub?: (hub: GlobalHub) => void;
   onSelectCountry: (place: AutocompletePrediction) => void;
   monotoneTheme: MonotoneTheme;
   lang: Lang;
@@ -1000,6 +1168,7 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
   arcs,
   selectedHub,
   onSelectHub,
+  onPrefetchHub,
   onSelectCountry,
   monotoneTheme,
   lang,
@@ -1037,9 +1206,9 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
     if (cameraCommand.preset === 'ORBIT') {
       viewStateRef.current = { centerLng: 16, centerLat: 20, zoom: 1.05 };
     } else if (cameraCommand.preset === 'REGIONAL') {
-      viewStateRef.current = { centerLng: target.lng, centerLat: target.lat, zoom: 2.3 };
+      viewStateRef.current = { centerLng: target.lng, centerLat: target.lat, zoom: 2.4 };
     } else {
-      viewStateRef.current = { centerLng: target.lng, centerLat: target.lat, zoom: 4.2 };
+      viewStateRef.current = { centerLng: target.lng, centerLat: target.lat, zoom: 5.2 };
     }
     setRenderTick((t) => t + 1);
   }, [cameraCommand, selectedHub]);
@@ -1061,7 +1230,7 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
     const { w, h } = stageSize;
     if (!canvas || w < 40 || h < 40) return;
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
     const ctx = canvas.getContext('2d');
@@ -1085,26 +1254,35 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
     ctx.fillStyle = pal.ocean;
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle graticule
+    // Multi-scale graticule (reveal 5° sub-grid when zoomed in)
+    if (zoom >= 1.8) {
+      ctx.beginPath();
+      pathGen(GRATICULE_5);
+      ctx.strokeStyle = pal.graticuleFine;
+      ctx.lineWidth = 0.6;
+      ctx.stroke();
+    }
     ctx.beginPath();
-    pathGen(GRATICULE_GEO);
+    pathGen(GRATICULE_10);
     ctx.strokeStyle = pal.graticule;
-    ctx.lineWidth = 0.85;
+    ctx.lineWidth = 0.8;
     ctx.stroke();
 
-    // Base land fill + live territory choropleth + crisp coastlines/borders + illuminated borders
+    // Unified 50m land fill + live territory choropleth + crisp coastlines/borders
     ctx.beginPath();
-    pathGen(LAND_GEO as unknown as GeoPermissibleObjects);
+    pathGen(COUNTRIES_LAND_GEO as unknown as GeoPermissibleObjects);
     ctx.fillStyle = pal.land;
     ctx.fill();
 
+    const strokeScale = Math.max(0.72, 1.08 / Math.pow(zoom, 0.22));
     paintCountryChoroplethLayer(
       ctx,
       pathGen,
       monotoneTheme,
       hubs,
       selectedHub?.countryCode,
-      highlightedHubIds
+      highlightedHubIds,
+      strokeScale
     );
 
     // 2D Resonance Arcs: show dynamic theme arcs when a cross-border theme is focused, or all arcs when toggled on
@@ -1357,7 +1535,7 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
 
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
     const factor = e.deltaY < 0 ? 1.15 : 0.87;
-    viewStateRef.current.zoom = Math.max(1.0, Math.min(8.0, viewStateRef.current.zoom * factor));
+    viewStateRef.current.zoom = Math.max(1.0, Math.min(12.0, viewStateRef.current.zoom * factor));
     setRenderTick((t) => t + 1);
   };
 
@@ -1386,6 +1564,7 @@ const VectorMap2D: React.FC<VectorMap2DProps> = ({
         highlightedHubIds={highlightedHubIds}
         lang={lang}
         onSelectHub={onSelectHub}
+        onPrefetchHub={onPrefetchHub}
       />
 
       {hoverReadout && (
@@ -1422,6 +1601,7 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
   arcs,
   selectedHub,
   onSelectHub,
+  onPrefetchHub,
   onSelectCountry,
   viewMode,
   monotoneTheme,
@@ -1475,6 +1655,10 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
     earthCanvas: HTMLCanvasElement;
     earthTexture: THREE.CanvasTexture;
     choroplethSig: string;
+    coastlineMaterial: THREE.LineBasicMaterial;
+    borderMaterial: THREE.LineBasicMaterial;
+    selectedBorderGroup: THREE.Group;
+    selectedBorderSig: string;
     atmosphereMaterial: THREE.MeshBasicMaterial;
     ambientLight: THREE.AmbientLight;
     dirLight: THREE.DirectionalLight;
@@ -1524,7 +1708,7 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
 
     const w = Math.max(host.clientWidth, 320);
     const h = Math.max(host.clientHeight, 320);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.5));
     renderer.setSize(w, h);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.domElement.style.width = '100%';
@@ -1572,23 +1756,33 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
     const stars = new THREE.Points(starGeom, starMat);
     scene.add(stars);
 
-    // Live Choropleth Cartographic Earth Sphere
+    // 4K Live Choropleth Cartographic Earth Sphere (4096×2048 + Mipmaps + Max Anisotropy)
+    const initialSelCc = selectedHub?.countryCode || '';
     const earthCanvas = document.createElement('canvas');
-    earthCanvas.width = 2048;
-    earthCanvas.height = 1024;
+    earthCanvas.width = 4096;
+    earthCanvas.height = 2048;
     paintSignalEarthCanvas(
       earthCanvas,
       monotoneTheme,
       hubsRef.current,
-      undefined,
+      initialSelCc || undefined,
       highlightedHubIdsRef.current
+    );
+    const initialChoroplethSig = computeChoroplethSig(
+      monotoneTheme,
+      initialSelCc,
+      highlightedHubIdsRef.current,
+      hubsRef.current
     );
     const earthTexture = new THREE.CanvasTexture(earthCanvas);
     earthTexture.colorSpace = THREE.SRGBColorSpace;
-    earthTexture.anisotropy = 8;
+    earthTexture.generateMipmaps = true;
+    earthTexture.minFilter = THREE.LinearMipmapLinearFilter;
+    earthTexture.magFilter = THREE.LinearFilter;
+    earthTexture.anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy());
     earthTexture.needsUpdate = true;
 
-    const earthGeom = new THREE.SphereGeometry(EARTH_RADIUS, 96, 64);
+    const earthGeom = new THREE.SphereGeometry(EARTH_RADIUS, 144, 96);
     const earthMaterial = new THREE.MeshPhongMaterial({
       map: earthTexture,
       shininess: 8,
@@ -1597,8 +1791,40 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
     const earthMesh = new THREE.Mesh(earthGeom, earthMaterial);
     scene.add(earthMesh);
 
+    // True Infinite-Resolution 3D GPU Vector Coastlines & Sovereign Borders (50m Natural Earth)
+    const coastlineGeom = buildSphericalLineSegmentsGeometry(
+      COASTLINES_MESH.coordinates as number[][][],
+      EARTH_RADIUS + 0.075,
+      1.8
+    );
+    const coastlineMaterial = new THREE.LineBasicMaterial({
+      color: pal.coastlineHex,
+      transparent: true,
+      opacity: pal.coastlineOpacity,
+      depthWrite: false,
+    });
+    const coastlineLines = new THREE.LineSegments(coastlineGeom, coastlineMaterial);
+    scene.add(coastlineLines);
+
+    const borderGeom = buildSphericalLineSegmentsGeometry(
+      BORDERS_MESH.coordinates as number[][][],
+      EARTH_RADIUS + 0.085,
+      2.0
+    );
+    const borderMaterial = new THREE.LineBasicMaterial({
+      color: pal.bordersHex,
+      transparent: true,
+      opacity: pal.bordersOpacity,
+      depthWrite: false,
+    });
+    const borderLines = new THREE.LineSegments(borderGeom, borderMaterial);
+    scene.add(borderLines);
+
+    const selectedBorderGroup = new THREE.Group();
+    scene.add(selectedBorderGroup);
+
     // Subtle Atmosphere Rim Halo
-    const atmoGeom = new THREE.SphereGeometry(EARTH_RADIUS * 1.036, 64, 48);
+    const atmoGeom = new THREE.SphereGeometry(EARTH_RADIUS * 1.036, 72, 54);
     const atmosphereMaterial = new THREE.MeshBasicMaterial({
       color: pal.atmosphere,
       side: THREE.BackSide,
@@ -1620,7 +1846,11 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
       earthMaterial,
       earthCanvas,
       earthTexture,
-      choroplethSig: '',
+      choroplethSig: initialChoroplethSig,
+      coastlineMaterial,
+      borderMaterial,
+      selectedBorderGroup,
+      selectedBorderSig: '',
       atmosphereMaterial,
       ambientLight,
       dirLight,
@@ -1794,7 +2024,7 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
       e.preventDefault();
       camStateRef.current.anim = null;
       const step = e.deltaY * 0.14;
-      camStateRef.current.distance = Math.max(130, Math.min(370, camStateRef.current.distance + step));
+      camStateRef.current.distance = Math.max(114, Math.min(370, camStateRef.current.distance + step));
     };
 
     domEl.addEventListener('pointerdown', onPointerDown);
@@ -1905,7 +2135,7 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
           visible.push({ hub, rank, gx, gy });
         });
 
-        const zoomT = Math.max(0, Math.min(1, (295 - st.distance) / 150));
+        const zoomT = Math.max(0, Math.min(1, (295 - st.distance) / 165));
         setProjectedCards(
           layoutDirectAnchoredCards(
             visible,
@@ -1937,6 +2167,11 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
       domEl.removeEventListener('wheel', onWheel);
 
       disposeObject3D(overlaysGroup);
+      disposeObject3D(selectedBorderGroup);
+      coastlineGeom.dispose();
+      coastlineMaterial.dispose();
+      borderGeom.dispose();
+      borderMaterial.dispose();
       earthTexture.dispose();
       earthGeom.dispose();
       earthMaterial.dispose();
@@ -1952,7 +2187,7 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
     };
   }, [viewMode, onViewModeFallback]);
 
-  // Dynamically repaint live territory choropleth & switch Slate / Paper tone without remounting WebGL
+  // Dynamically repaint 4K choropleth & update 3D GPU vector borders on theme/selection changes
   useEffect(() => {
     const refs = sceneRefs.current;
     if (!refs || viewMode !== '3D' || !is3DReady) return;
@@ -1964,14 +2199,39 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
     refs.ambientLight.intensity = pal.ambientIntensity;
     refs.dirLight.intensity = pal.dirIntensity;
     (refs.stars.material as THREE.PointsMaterial).opacity = monotoneTheme === 'DARK' ? 0.15 : 0;
+    refs.coastlineMaterial.color.setHex(pal.coastlineHex);
+    refs.coastlineMaterial.opacity = pal.coastlineOpacity;
+    refs.borderMaterial.color.setHex(pal.bordersHex);
+    refs.borderMaterial.opacity = pal.bordersOpacity;
 
     const selCc = selectedHub?.countryCode || '';
-    const hlSig = (highlightedHubIds || []).join(',');
-    const topSig = hubs
-      .slice(0, 40)
-      .map((h) => `${h.countryCode}:${h.dominantCategory}:${h.buzzScore}`)
-      .join('|');
-    const nextSig = `${monotoneTheme}|${selCc}|${hlSig}|n=${hubs.length}|${topSig}`;
+    const nextSelBorderSig = `${monotoneTheme}|${selCc}`;
+    if (nextSelBorderSig !== refs.selectedBorderSig) {
+      refs.selectedBorderSig = nextSelBorderSig;
+      while (refs.selectedBorderGroup.children.length > 0) {
+        const child = refs.selectedBorderGroup.children[0];
+        refs.selectedBorderGroup.remove(child);
+        disposeObject3D(child);
+      }
+      if (selCc) {
+        const featEntry = getCountryFeatureByIso2(selCc);
+        if (featEntry) {
+          const rings = extractFeatureRings(featEntry.feature);
+          if (rings.length > 0) {
+            const selGeom = buildSphericalLineSegmentsGeometry(rings, EARTH_RADIUS + 0.13, 1.4);
+            const selMat = new THREE.LineBasicMaterial({
+              color: pal.selectedOutlineHex,
+              transparent: true,
+              opacity: 0.9,
+              depthWrite: false,
+            });
+            refs.selectedBorderGroup.add(new THREE.LineSegments(selGeom, selMat));
+          }
+        }
+      }
+    }
+
+    const nextSig = computeChoroplethSig(monotoneTheme, selCc, highlightedHubIds, hubs);
     if (nextSig !== refs.choroplethSig) {
       refs.choroplethSig = nextSig;
       paintSignalEarthCanvas(
@@ -1991,8 +2251,8 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
     const target = cameraCommand.target ?? selectedHub?.position ?? { lat: 25.0, lng: 122.0 };
     const distByPreset: Record<CameraPreset, number> = {
       ORBIT: 278,
-      REGIONAL: 196,
-      CITY_3D: 140,
+      REGIONAL: 190,
+      CITY_3D: 128,
     };
     const durByPreset: Record<CameraPreset, number> = {
       ORBIT: 1050,
@@ -2178,6 +2438,7 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
         arcs={arcs}
         selectedHub={selectedHub}
         onSelectHub={onSelectHub}
+        onPrefetchHub={onPrefetchHub}
         onSelectCountry={onSelectCountry}
         monotoneTheme={monotoneTheme}
         lang={lang}
@@ -2199,7 +2460,7 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
 
   return (
     <div className={`map-stage monotone-3d-stage theme-${monotoneTheme.toLowerCase()}`}>
-      {/* Standalone Three.js WebGL 3D Globe (Editorial Cartographic Tone + Precision Needle Beacons) */}
+      {/* Standalone Three.js WebGL 3D Globe (4K Choropleth + Infinite-Res 50m 3D GPU Vector Borders) */}
       <div ref={containerRef} className="webgl-globe-host" />
 
       {/* Shared 3-Tier Editorial Topic Overlay (Spotlight Cards + Compact Capsules + Hover Previews) */}
@@ -2212,6 +2473,7 @@ export const Globe3DView: React.FC<Globe3DViewProps> = ({
           highlightedHubIds={highlightedHubIds}
           lang={lang}
           onSelectHub={onSelectHub}
+          onPrefetchHub={onPrefetchHub}
         />
       )}
 

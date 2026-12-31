@@ -43,6 +43,39 @@ const REGION_CENTERS: Array<{ id: RegionGroup; center?: { lat: number; lng: numb
 ];
 
 const CATEGORY_KEYS: CategoryFilter[] = ['ALL', 'BREAKING', 'SNS', 'TECH', 'ECONOMY', 'CULTURE'];
+const LOCAL_SNAP_PREFIX = 'pulse3d:v220:snap:';
+const LOCAL_SNAP_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+const DETAIL_CACHE_TTL_MS = 120_000;
+
+function readStoredPulseLocal(targetLang: Lang): PulseResponse | null {
+  try {
+    const raw = window.localStorage.getItem(`${LOCAL_SNAP_PREFIX}${targetLang}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { ts?: number; data?: PulseResponse };
+    if (
+      typeof parsed?.ts !== 'number' ||
+      Date.now() - parsed.ts > LOCAL_SNAP_MAX_AGE_MS ||
+      !Array.isArray(parsed?.data?.hubs) ||
+      parsed.data.hubs.length === 0
+    ) {
+      return null;
+    }
+    return parsed.data;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredPulseLocal(targetLang: Lang, data: PulseResponse): void {
+  try {
+    window.localStorage.setItem(
+      `${LOCAL_SNAP_PREFIX}${targetLang}`,
+      JSON.stringify({ ts: Date.now(), data })
+    );
+  } catch {
+    // Ignore storage quota / private-mode errors
+  }
+}
 
 function createCleanHubShell(hub: GlobalHub, preserveTop1: boolean): GlobalHub {
   const seedTop1: TopicItem[] =
@@ -102,10 +135,15 @@ export default function App() {
     return m === '2d' ? '2D' : '3D';
   });
 
-  const [pulse, setPulse] = useState<PulseResponse | null>(null);
+  // 0ms frame-1 bootstrap from localStorage snapshot if available
+  const initialBootPulseRef = useRef<PulseResponse | null | undefined>(undefined);
+  if (initialBootPulseRef.current === undefined) {
+    initialBootPulseRef.current = readStoredPulseLocal(lang);
+  }
+  const [pulse, setPulse] = useState<PulseResponse | null>(initialBootPulseRef.current);
   const [customHubs, setCustomHubs] = useState<GlobalHub[]>([]);
   const [selectedHub, setSelectedHub] = useState<GlobalHub | null>(null);
-  const [loadingPulse, setLoadingPulse] = useState<boolean>(true);
+  const [loadingPulse, setLoadingPulse] = useState<boolean>(!initialBootPulseRef.current);
   const [loadingDetail, setLoadingDetail] = useState<boolean>(false);
   const [versionModalOpen, setVersionModalOpen] = useState<boolean>(false);
   const [summaryOpen, setSummaryOpen] = useState<boolean>(() => window.innerWidth >= 960);
@@ -128,8 +166,18 @@ export default function App() {
   const detailAbortRef = useRef<AbortController | null>(null);
   const detailReqSeqRef = useRef<number>(0);
   const prevLangRef = useRef<Lang>(lang);
+  const currentLangRef = useRef<Lang>(lang);
+  currentLangRef.current = lang;
   const selectedHubRef = useRef<GlobalHub | null>(selectedHub);
   selectedHubRef.current = selectedHub;
+
+  const pulseMemCacheRef = useRef<Partial<Record<Lang, { ts: number; data: PulseResponse }>>>(
+    initialBootPulseRef.current
+      ? { [lang]: { ts: Date.now(), data: initialBootPulseRef.current } }
+      : {}
+  );
+  const detailCacheRef = useRef<Map<string, { ts: number; hub: GlobalHub }>>(new Map());
+  const detailInFlightRef = useRef<Map<string, Promise<GlobalHub | null>>>(new Map());
 
   useEffect(() => {
     setActiveTheme(null);
@@ -149,13 +197,17 @@ export default function App() {
     }));
   }, []);
 
-  const loadPulse = useCallback(async (activeLang: Lang, opts?: { manual?: boolean }) => {
-    setLoadingPulse(true);
+  const loadPulse = useCallback(async (activeLang: Lang, opts?: { manual?: boolean; silent?: boolean }) => {
+    if (!opts?.silent) {
+      setLoadingPulse(true);
+    }
     try {
       const qs = new URLSearchParams({ lang: activeLang });
       if (opts?.manual) qs.set('refresh', '1');
 
-      const resp = await fetch(`/api/topics/pulse?${qs.toString()}`);
+      const resp = await fetch(`/api/topics/pulse?${qs.toString()}`, {
+        cache: opts?.manual ? 'no-store' : 'default',
+      });
       const data: PulseResponse & { error?: string } = await resp.json().catch(() => ({
         version: __APP_VERSION__,
         lang: activeLang,
@@ -167,35 +219,97 @@ export default function App() {
       }));
 
       if (!resp.ok) {
-        setAlertMessage(data.error || `Error (${resp.status})`);
+        if (!opts?.silent) {
+          setAlertMessage(data.error || `Error (${resp.status})`);
+        }
         return;
       }
 
-      setAlertMessage(null);
-      setPulse(data);
+      if (Array.isArray(data.hubs) && data.hubs.length > 0) {
+        pulseMemCacheRef.current[activeLang] = { ts: Date.now(), data };
+        writeStoredPulseLocal(activeLang, data);
+      }
+
+      if (activeLang === currentLangRef.current) {
+        setAlertMessage(null);
+        setPulse(data);
+      }
     } catch {
-      setAlertMessage(UI_COPY[activeLang].networkError);
+      if (!opts?.silent && activeLang === currentLangRef.current) {
+        setAlertMessage(UI_COPY[activeLang].networkError);
+      }
     } finally {
-      setLoadingPulse(false);
+      if (!opts?.silent) {
+        setLoadingPulse(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    void loadPulse(lang);
+    // Instant hydration on language toggle from in-memory or localStorage before background sync
+    const cached = pulseMemCacheRef.current[lang]?.data ?? readStoredPulseLocal(lang);
+    if (cached && cached.hubs.length > 0) {
+      setPulse(cached);
+    }
+    void loadPulse(lang, { silent: Boolean(cached) });
+  }, [lang, loadPulse]);
+
+  // Idle background preload of alternate language (EN <-> KO) for 0ms language switches
+  useEffect(() => {
+    const otherLang: Lang = lang === 'en' ? 'ko' : 'en';
+    const existing = pulseMemCacheRef.current[otherLang];
+    if (existing && Date.now() - existing.ts < 180_000) return;
+
+    const timer = window.setTimeout(() => {
+      void loadPulse(otherLang, { silent: true });
+    }, 1500);
+    return () => window.clearTimeout(timer);
   }, [lang, loadPulse]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
-      void loadPulse(lang);
+      void loadPulse(lang, { silent: true });
     }, 45_000);
     return () => window.clearInterval(timer);
   }, [lang, loadPulse]);
+
+  const prefetchHubDetail = useCallback(
+    (hub: GlobalHub) => {
+      if (!hub || hub.id.startsWith('custom-')) return;
+      const cacheKey = `${hub.id}:${lang}`;
+      const cached = detailCacheRef.current.get(cacheKey);
+      if (cached && Date.now() - cached.ts < DETAIL_CACHE_TTL_MS) return;
+      if (detailInFlightRef.current.has(cacheKey)) return;
+
+      const qs = new URLSearchParams({ lang, hubId: hub.id });
+      const promise = fetch(`/api/topics/location?${qs.toString()}`, { cache: 'default' })
+        .then(async (resp) => {
+          if (!resp.ok) return null;
+          const detail = (await resp.json().catch(() => null)) as GlobalHub | null;
+          if (!detail) return null;
+          const enriched: GlobalHub = {
+            ...detail,
+            rank: hub.rank,
+            velocity: detail.velocity ?? hub.velocity,
+            momentumScore: detail.momentumScore ?? hub.momentumScore,
+          };
+          detailCacheRef.current.set(cacheKey, { ts: Date.now(), hub: enriched });
+          return enriched;
+        })
+        .catch(() => null)
+        .finally(() => {
+          detailInFlightRef.current.delete(cacheKey);
+        });
+      detailInFlightRef.current.set(cacheKey, promise);
+    },
+    [lang]
+  );
 
   const inspectHubOnMap = useCallback(
     async (
       hub: GlobalHub,
       flyPreset: CameraPreset = 'REGIONAL',
-      opts?: { clearTop1?: boolean }
+      opts?: { clearTop1?: boolean; forceRefresh?: boolean }
     ) => {
       detailAbortRef.current?.abort();
       const controller = new AbortController();
@@ -206,15 +320,48 @@ export default function App() {
       if (window.innerWidth < 960) {
         setSummaryOpen(false);
       }
-      setLoadingDetail(true);
       if (!hub.id.startsWith('custom-')) {
         setCustomHubs([]);
       }
+
+      const cacheKey = `${hub.id}:${lang}`;
+      if (!hub.id.startsWith('custom-') && !opts?.forceRefresh) {
+        const cached = detailCacheRef.current.get(cacheKey);
+        if (cached && Date.now() - cached.ts < DETAIL_CACHE_TTL_MS) {
+          setLoadingDetail(false);
+          setSelectedHub({
+            ...cached.hub,
+            rank: hub.rank ?? cached.hub.rank,
+            velocity: cached.hub.velocity ?? hub.velocity,
+            momentumScore: cached.hub.momentumScore ?? hub.momentumScore,
+          });
+          triggerCamera(flyPreset, hub.position);
+          return;
+        }
+      }
+
+      setLoadingDetail(true);
       setSelectedHub(createCleanHubShell(hub, !opts?.clearTop1));
       triggerCamera(flyPreset, hub.position);
 
       try {
+        // Reuse in-flight hover prefetch if available and not forcing refresh
+        if (!hub.id.startsWith('custom-') && !opts?.forceRefresh) {
+          const inFlight = detailInFlightRef.current.get(cacheKey);
+          if (inFlight) {
+            const prefetched = await inFlight;
+            if (controller.signal.aborted || reqSeq !== detailReqSeqRef.current) return;
+            if (prefetched) {
+              setSelectedHub(prefetched);
+              return;
+            }
+          }
+        }
+
         const qs = new URLSearchParams({ lang });
+        if (opts?.forceRefresh) {
+          qs.set('refresh', '1');
+        }
         if (hub.id.startsWith('custom-')) {
           qs.set('placeId', hub.placeId);
           qs.set('name', hub.name);
@@ -228,7 +375,7 @@ export default function App() {
         }
         const resp = await fetch(`/api/topics/location?${qs.toString()}`, {
           signal: controller.signal,
-          cache: 'no-store',
+          cache: opts?.forceRefresh ? 'no-store' : 'default',
         });
         if (controller.signal.aborted || reqSeq !== detailReqSeqRef.current) return;
 
@@ -245,6 +392,9 @@ export default function App() {
           velocity: detail.velocity ?? hub.velocity,
           momentumScore: detail.momentumScore ?? hub.momentumScore,
         };
+        if (!nextHub.id.startsWith('custom-')) {
+          detailCacheRef.current.set(cacheKey, { ts: Date.now(), hub: nextHub });
+        }
         setSelectedHub(nextHub);
         if (nextHub.id.startsWith('custom-')) {
           setCustomHubs([nextHub]);
@@ -423,6 +573,7 @@ export default function App() {
         arcs={pulse?.arcs ?? []}
         selectedHub={selectedHub}
         onSelectHub={(hub) => void inspectHubOnMap(hub, 'REGIONAL')}
+        onPrefetchHub={prefetchHubDetail}
         onSelectCountry={(pred) => void handleSelectSearchedPlace(pred)}
         viewMode={viewMode}
         monotoneTheme={monotoneTheme}
@@ -683,7 +834,7 @@ export default function App() {
           setViewMode('3D');
           triggerCamera('CITY_3D', hub.position);
         }}
-        onRefreshHub={(hub) => void inspectHubOnMap(hub, 'REGIONAL')}
+        onRefreshHub={(hub) => void inspectHubOnMap(hub, 'REGIONAL', { forceRefresh: true })}
       />
 
       {/* Version & Release Notes Modal */}

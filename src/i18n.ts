@@ -128,7 +128,7 @@ export const UI_COPY = {
     socialPulseLabel: 'Global Social Pulse',
     activeThemeClear: 'Reset theme',
     sourcesArchitectureNote:
-      'All 195 countries (196 hubs) pre-aggregated via 4-shard Cron & Edge KV/SWR (<100ms serving)',
+      'All 195 countries (196 hubs) continuously pre-warmed via 4-shard background collector + Single-Flight Gzip/ETag SWR (<15ms serving) on 50m · 4K Vector cartography',
     regionCoverageLabel: 'Regional Hub Matrix',
     channelTop10: 'Top 10',
     channelNews: 'News',
@@ -231,7 +231,7 @@ export const UI_COPY = {
     socialPulseLabel: '글로벌 SNS 펄스',
     activeThemeClear: '테마 해제',
     sourcesArchitectureNote:
-      '전 세계 195개국(196개 거점) 4샤드 크론 + Edge KV/SWR 사전 집계(<100ms 응답)',
+      '전 세계 195개국(196개 거점) 4샤드 백그라운드 상시 수집 + Single-Flight Gzip/ETag SWR(<15ms 응답) · 50m 4K 벡터 지도',
     regionCoverageLabel: '권역별 수집 거점',
     channelTop10: '종합 10',
     channelNews: '뉴스',

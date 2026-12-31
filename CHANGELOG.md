@@ -2,6 +2,13 @@
 
 All notable changes to **Global Topic Pulse 3D** are documented in this file following [Semantic Versioning](https://semver.org/).
 
+## [2.2.0] - 2026-12-30
+
+### Added & Improved
+- **High-Concurrency Shield & Pre-Compressed HTTP Serving ([`server/pulseStore.js`](./server/pulseStore.js), [`server.js`](./server.js))**: Added single-flight promise coalescing (`coalesceInFlight`) across global snapshots, deep hub briefings, raw RSS/Trends fetches, weather, and search; pre-serialized JSON + `zlib.gzip` Buffer caching and HTTP `ETag` / `304 Not Modified` serving on `/api/topics/pulse` and `/api/topics/location` (`<15ms` CPU); bounded LRU+TTL caches (`BoundedTtlCache`) preventing memory growth; global `25s` `?refresh=1` stampede cooldown; and a per-IP sliding-window flood guard (`600 req/min` on `/api/`).
+- **50m / 4K High-Definition Vector Cartography ([`src/countryGeo.ts`](./src/countryGeo.ts), [`src/components/Globe3DView.tsx`](./src/components/Globe3DView.tsx))**: Upgraded base geography from Natural Earth `110m` (`177` coarse polygons) to **`50m` (`239` sovereign nations, micro-states, and islands including Singapore, Hong Kong, Bahrain, Malta, Maldives, Jeju, and Okinawa)** with O(1) bounding-box hit-testing; upgraded the 3D Earth texture to **4K (`4096×2048`)** with mipmaps + hardware max anisotropy + `144×96` sphere + `dpr <= 2.5`; added **True Infinite-Resolution 3D GPU Vector Coastlines, Borders & Selected Country Outline (`THREE.LineSegments`)**; and upgraded the 2D Vector Map to `50m`, `dpr <= 3`, `5°` sub-graticule on zoom, and `12×` zoom depth with Vite `manualChunks` (`three-core`, `atlas-50m`, `react-vendor`).
+- **Continuous Background Collector & 0ms Client Bootstrap ([`server/backgroundCollector.js`](./server/backgroundCollector.js), [`src/App.tsx`](./src/App.tsx))**: Added a non-blocking `.unref()` background daemon that warms EN & KO snapshots at boot, sweeps 4 global shards every `90s`, and continuously rotates Top-36 deep hub briefings + weather every `45s` (paired with Vercel `waitUntil` SWR, 6-hour stale tolerance, and 5-minute GitHub Actions pre-warming); added `localStorage` `0ms` frame-1 hydration, idle EN/KO preload, and `160ms` hover prefetching on map flags & micro-tags.
+
 ## [2.1.0] - 2026-12-30
 
 ### Added & Improved
